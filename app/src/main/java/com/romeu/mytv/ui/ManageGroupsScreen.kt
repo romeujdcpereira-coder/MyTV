@@ -43,9 +43,9 @@ fun ManageGroupsScreen(vm: AppViewModel) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton(tr("Tout afficher"), small = true, focusRequester = first) { vm.setAllGroupsHidden(false) }
             PillButton(tr("Tout masquer"), small = true) { vm.setAllGroupsHidden(true) }
-            PillButton(tr("Ordre du fournisseur"), small = true, selected = vm.groupSort == SortMode.PROVIDER) { vm.setGroupSort(SortMode.PROVIDER) }
-            PillButton(tr("De A à Z"), small = true, selected = vm.groupSort == SortMode.ALPHA) { vm.setGroupSort(SortMode.ALPHA) }
-            PillButton(tr("Mon ordre"), small = true, selected = vm.groupSort == SortMode.CUSTOM) { vm.setGroupSort(SortMode.CUSTOM) }
+            PillButton(tr("Ordre du fournisseur"), small = true, selected = vm.groupSort == SortMode.PROVIDER) { vm.chooseGroupSort(SortMode.PROVIDER) }
+            PillButton(tr("De A à Z"), small = true, selected = vm.groupSort == SortMode.ALPHA) { vm.chooseGroupSort(SortMode.ALPHA) }
+            PillButton(tr("Mon ordre"), small = true, selected = vm.groupSort == SortMode.CUSTOM) { vm.chooseGroupSort(SortMode.CUSTOM) }
         }
         Spacer(Modifier.height(12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {

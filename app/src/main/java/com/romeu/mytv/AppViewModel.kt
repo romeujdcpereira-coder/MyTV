@@ -306,12 +306,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.groupSort = SortMode.CUSTOM
     }
 
-    fun setGroupSort(m: SortMode) {
+    fun chooseGroupSort(m: SortMode) {
         groupSort = m
         store.groupSort = m
     }
 
-    fun setChannelSort(m: SortMode) {
+    fun chooseChannelSort(m: SortMode) {
         channelSort = m
         store.channelSort = m
     }
@@ -541,10 +541,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun cycleGroupSort() {
         val order = listOf(SortMode.PROVIDER, SortMode.ALPHA, SortMode.CUSTOM)
-        setGroupSort(order[(order.indexOf(groupSort) + 1) % order.size])
+        chooseGroupSort(order[(order.indexOf(groupSort) + 1) % order.size])
     }
     fun cycleChannelSort() {
         val order = listOf(SortMode.PROVIDER, SortMode.NUMBER, SortMode.ALPHA)
-        setChannelSort(order[(order.indexOf(channelSort).coerceAtLeast(0) + 1) % order.size])
+        chooseChannelSort(order[(order.indexOf(channelSort).coerceAtLeast(0) + 1) % order.size])
     }
 }
