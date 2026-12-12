@@ -47,17 +47,36 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 
+data class Palette(val id: String, val name: String, val bg: Color, val panel: Color, val panel2: Color, val accent: Color, val muted: Color)
+
+val PALETTES = listOf(
+    Palette("night", "Bleu nuit", Color(0xFF0B1220), Color(0xFF131D2E), Color(0xFF1B2840), Color(0xFF22D3B6), Color(0xFF93A4BD)),
+    Palette("black", "Noir intense", Color(0xFF000000), Color(0xFF121212), Color(0xFF1F1F1F), Color(0xFF22D3B6), Color(0xFF9CA3AF)),
+    Palette("purple", "Violet", Color(0xFF120B20), Color(0xFF1D1430), Color(0xFF2B1F47), Color(0xFFC084FC), Color(0xFFA79BC2)),
+    Palette("fire", "Orange feu", Color(0xFF140D08), Color(0xFF231710), Color(0xFF35241A), Color(0xFFFB923C), Color(0xFFB8A496)),
+    Palette("ocean", "Bleu océan", Color(0xFF07111F), Color(0xFF0E1C33), Color(0xFF16294A), Color(0xFF60A5FA), Color(0xFF94A9C9)),
+    Palette("red", "Rouge", Color(0xFF14080A), Color(0xFF221013), Color(0xFF33181D), Color(0xFFF43F5E), Color(0xFFB79AA0)),
+)
+
+/** Current colours. Reading them from a composable makes it refresh when the theme changes. */
 object C {
-    val bg = Color(0xFF0B1220)
-    val panel = Color(0xFF131D2E)
-    val panel2 = Color(0xFF1B2840)
-    val accent = Color(0xFF22D3B6)
+    var palette by mutableStateOf(PALETTES[0])
+    val bg get() = palette.bg
+    val panel get() = palette.panel
+    val panel2 get() = palette.panel2
+    val accent get() = palette.accent
     val accentDark = Color(0xFF0E1A2B)
     val text = Color(0xFFFFFFFF)
-    val muted = Color(0xFF93A4BD)
+    val muted get() = palette.muted
     val danger = Color(0xFFF87171)
     val warn = Color(0xFFFBBF24)
+
+    fun select(id: String) {
+        palette = PALETTES.firstOrNull { it.id == id } ?: PALETTES[0]
+    }
 }
+
+const val COPYRIGHT = "© 2026 Romeu · MyTV"
 
 /**
  * Remote-friendly click: OK = click, holding OK (or the Menu key) = long click.

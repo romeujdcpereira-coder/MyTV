@@ -103,6 +103,34 @@ class Store(context: Context) {
         get() = prefs.getString("lang", null)
         set(v) = prefs.edit().putString("lang", v).apply()
 
+    var theme: String
+        get() = prefs.getString("theme", "night") ?: "night"
+        set(v) = prefs.edit().putString("theme", v).apply()
+
+    /** "preview" = 3 columns with a preview, "list" = wide list, OK goes straight to full screen. */
+    var liveLayout: String
+        get() = prefs.getString("live_layout", "preview") ?: "preview"
+        set(v) = prefs.edit().putString("live_layout", v).apply()
+
+    var bigPosters: Boolean
+        get() = prefs.getBoolean("big_posters", false)
+        set(v) = prefs.edit().putBoolean("big_posters", v).apply()
+
+    var externalPlayer: String
+        get() = prefs.getString("ext_player", "") ?: ""
+        set(v) = prefs.edit().putString("ext_player", v).apply()
+
+    var matchFrameRate: Boolean
+        get() = prefs.getBoolean("afr", true)
+        set(v) = prefs.edit().putBoolean("afr", v).apply()
+
+    var tunneling: Boolean
+        get() = prefs.getBoolean("tunnel", false)
+        set(v) = prefs.edit().putBoolean("tunnel", v).apply()
+
+    fun extraEpg(pid: String): String? = prefs.getString("extraepg_$pid", null)?.ifBlank { null }
+    fun setExtraEpg(pid: String, url: String?) = prefs.edit().putString("extraepg_$pid", url ?: "").apply()
+
     var autoplayLast: Boolean
         get() = prefs.getBoolean("autoplay_last", false)
         set(v) = prefs.edit().putBoolean("autoplay_last", v).apply()

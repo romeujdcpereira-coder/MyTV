@@ -194,38 +194,65 @@ class Repository(private val context: Context) {
         null
     }
 
-    /** Downloads the XMLTV guide (refreshed every 12 h) and keeps only this list's channels. */
+    fun dropGuide(pid: String) {
+        guideFile(pid).delete()
+    }
+
+    private fun fetchXmltv(url: String, wanted: Set<String>, names: Set<String>, now: Long): Map<String, List<EpgEntry>> {
+        val req = Request.Builder().url(url).build()
+        return http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Le serveur a répondu ${resp.code}")
+            val raw = java.io.BufferedInputStream(resp.body?.byteStream() ?: throw IllegalStateException("guide vide"))
+            // Guides are often served as .xml.gz without a gzip header: look at the first bytes.
+            raw.mark(2)
+            val b1 = raw.read()
+            val b2 = raw.read()
+            raw.reset()
+            val stream = if (b1 == 0x1f && b2 == 0x8b) java.util.zip.GZIPInputStream(raw) else raw
+            XmltvParser.parse(stream, wanted, now - 6 * 3600 * 1000L, now + 36 * 3600 * 1000L, names)
+        }
+    }
+
+    /**
+     * Downloads the provider's XMLTV guide (refreshed every 12 h), plus the user's extra guide if set.
+     * The extra guide fills in channels the provider doesn't cover, matched by id or by channel name.
+     */
     suspend fun loadGuide(p: Playlist, content: LiveContent, force: Boolean): GuideData = withContext(Dispatchers.IO) {
         val cached = readGuide(p.id)
         if (!force && cached != null && System.currentTimeMillis() - cached.fetchedAt < 12 * 3600 * 1000L) {
             return@withContext cached
         }
-        val url = when (p.type) {
+        val providerUrl = when (p.type) {
             SourceType.XTREAM -> xtream.xmltvUrl(p)
-            SourceType.M3U -> content.epgUrl ?: throw IllegalStateException("cette liste n'indique pas de guide TV")
+            SourceType.M3U -> content.epgUrl
+        }
+        val extraUrl = store.extraEpg(p.id)
+        if (providerUrl == null && extraUrl == null) {
+            throw IllegalStateException("cette liste n'indique pas de guide TV : ajoute un guide supplémentaire dans le menu")
         }
         val wanted = content.channels.mapNotNull { it.epgId?.trim()?.lowercase() }.toHashSet()
-        if (wanted.isEmpty()) throw IllegalStateException("aucune chaîne n'a d'identifiant de guide")
+        val names = content.channels.map { XmltvParser.norm(it.name) }.filter { it.isNotEmpty() }.toHashSet()
         val now = System.currentTimeMillis()
-        try {
-            val req = Request.Builder().url(url).build()
-            val programmes = http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Le serveur a répondu ${resp.code}")
-                val raw = java.io.BufferedInputStream(resp.body?.byteStream() ?: throw IllegalStateException("guide vide"))
-                // Guides are often served as .xml.gz without a gzip header: look at the first bytes.
-                raw.mark(2)
-                val b1 = raw.read()
-                val b2 = raw.read()
-                raw.reset()
-                val stream = if (b1 == 0x1f && b2 == 0x8b) java.util.zip.GZIPInputStream(raw) else raw
-                XmltvParser.parse(stream, wanted, now - 6 * 3600 * 1000L, now + 36 * 3600 * 1000L)
-            }
-            val g = GuideData(now, programmes)
-            try { guideFile(p.id).writer().use { gson.toJson(g, it) } } catch (_: Exception) {}
-            g
-        } catch (e: Exception) {
-            cached ?: throw IllegalStateException(friendly(e), e)
+        val merged = HashMap<String, List<EpgEntry>>()
+        var lastError: Exception? = null
+        if (providerUrl != null && wanted.isNotEmpty()) {
+            try { merged.putAll(fetchXmltv(providerUrl, wanted, emptySet(), now)) } catch (e: Exception) { lastError = e }
         }
+        if (extraUrl != null) {
+            try {
+                fetchXmltv(extraUrl, wanted, names, now).forEach { (k, v) ->
+                    if (merged[k].isNullOrEmpty()) merged[k] = v
+                }
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        if (merged.isEmpty()) {
+            return@withContext cached ?: throw IllegalStateException(lastError?.let { friendly(it) } ?: "guide vide")
+        }
+        val g = GuideData(now, merged)
+        try { guideFile(p.id).writer().use { gson.toJson(g, it) } } catch (_: Exception) {}
+        g
     }
 
     suspend fun epg(p: Playlist, ch: Channel): List<EpgEntry> = withContext(Dispatchers.IO) {

@@ -42,6 +42,8 @@ fun SettingsScreen(vm: AppViewModel) {
     var vpn by remember { mutableStateOf(Vpn.isActive(ctx)) }
     var playlistMenu by remember { mutableStateOf<Playlist?>(null) }
     var languageMenu by remember { mutableStateOf(false) }
+    var themeMenu by remember { mutableStateOf(false) }
+    var playerMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             vpn = Vpn.isActive(ctx)
@@ -95,10 +97,32 @@ fun SettingsScreen(vm: AppViewModel) {
             }
             SettingRow(label, status, onClick = action)
 
+            // ---- appearance ----
+            Section(tr("Apparence"))
+            SettingRow(tr("Thème"), tr(C.palette.name)) { themeMenu = true }
+            SettingRow(
+                tr("Disposition du direct"),
+                if (vm.liveLayout == "list") tr("Liste large, OK = plein écran") else tr("3 colonnes avec aperçu"),
+            ) { vm.setLiveLayout(if (vm.liveLayout == "list") "preview" else "list") }
+            SettingRow(tr("Taille des affiches"), if (vm.bigPosters) tr("Grandes") else tr("Petites")) {
+                vm.setBigPosters(!vm.bigPosters)
+            }
+
             // ---- playback ----
             Section(tr("Lecture"))
+            SettingRow(tr("Lecteur vidéo"), tr(com.romeu.mytv.player.ExternalPlayer.label(vm.externalPlayer))) { playerMenu = true }
+            SettingRow(tr("Adapter la fréquence de l'écran à la vidéo (fluidité)"), yesNo(vm.matchFrameRate)) {
+                vm.setMatchFrameRate(!vm.matchFrameRate)
+            }
+            SettingRow(tr("Mode tunnel (Shield, à tester)"), yesNo(vm.tunneling)) { vm.setTunneling(!vm.tunneling) }
             SettingRow(tr("Relancer la dernière chaîne au démarrage"), yesNo(vm.autoplayLast)) {
                 vm.setAutoplay(!vm.autoplayLast)
+            }
+
+            // ---- guide ----
+            Section(tr("Guide TV"))
+            SettingRow(tr("Guide TV supplémentaire"), vm.extraEpg()?.let { tr("Défini") } ?: tr("Aucun")) {
+                vm.push(Screen.ExtraEpg)
             }
 
             // ---- list options ----
@@ -125,6 +149,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
             Spacer(Modifier.height(10.dp))
             Text("MyTV $version · " + tr("lecteur uniquement, aucune chaîne incluse"), color = C.muted, fontSize = 13.sp)
+            Text(COPYRIGHT, color = C.muted, fontSize = 13.sp)
         }
     }
     AutoFocus(first)
@@ -138,6 +163,26 @@ fun SettingsScreen(vm: AppViewModel) {
                 MenuItem(tr("Supprimer")) { vm.deletePlaylist(p) },
             ),
             onDismiss = { playlistMenu = null },
+        )
+    }
+    if (themeMenu) {
+        MenuDialog(
+            title = tr("Thème"),
+            items = PALETTES.map { p -> MenuItem((if (p.id == vm.themeId) "✓ " else "") + tr(p.name)) { vm.setTheme(p.id) } },
+            onDismiss = { themeMenu = false },
+        )
+    }
+    if (playerMenu) {
+        MenuDialog(
+            title = tr("Lecteur vidéo"),
+            items = com.romeu.mytv.player.ExternalPlayer.choices.map { (pkg, label) ->
+                val installed = pkg.isEmpty() || pkg == com.romeu.mytv.player.ExternalPlayer.ASK ||
+                    com.romeu.mytv.player.ExternalPlayer.isInstalled(ctx, pkg)
+                MenuItem((if (pkg == vm.externalPlayer) "✓ " else "") + tr(label) + if (installed) "" else " · " + tr("non installé")) {
+                    vm.setExternalPlayer(pkg)
+                }
+            },
+            onDismiss = { playerMenu = false },
         )
     }
     if (languageMenu) {

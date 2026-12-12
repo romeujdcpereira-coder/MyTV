@@ -154,8 +154,7 @@ fun GuideScreen(vm: AppViewModel) {
                         onLongClick = { dayMenu = ch },
                         onClick = {
                             if (group != vm.selectedGroup) vm.selectedGroup = group
-                            vm.play(ch)
-                            vm.push(Screen.Fullscreen)
+                            vm.watchFullscreen(ch)
                         },
                     ) { f ->
                         Row(Modifier.fillMaxSize()) {
@@ -222,8 +221,7 @@ fun GuideScreen(vm: AppViewModel) {
             title = ch.name,
             items = listOf(MenuItem("▶ " + tr("Regarder en plein écran")) {
                 if (group != vm.selectedGroup) vm.selectedGroup = group
-                vm.play(ch)
-                vm.push(Screen.Fullscreen)
+                vm.watchFullscreen(ch)
             }) + list.map { e ->
                 MenuItem("${hm.format(Date(e.start))}  ${e.title}") {}
             },

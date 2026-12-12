@@ -17,6 +17,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import okhttp3.OkHttpClient
 
 data class TrackOption(val label: String, val group: TrackGroup, val index: Int, val selected: Boolean)
@@ -24,6 +25,17 @@ data class TrackOption(val label: String, val group: TrackGroup, val index: Int,
 /** One shared ExoPlayer for the preview and the full-screen view, so switching between them is instant. */
 object PlayerHolder {
     private var player: ExoPlayer? = null
+    private var trackSelector: DefaultTrackSelector? = null
+
+    /** Called with the video's frame rate once the first frame is shown (for display refresh matching). */
+    var onFrameRate: ((Float) -> Unit)? = null
+
+    /** Tunnelled playback: smoother on some TV boxes (Shield), can misbehave on others. */
+    fun setTunneling(enabled: Boolean) {
+        val ts = trackSelector ?: return
+        ts.setParameters(ts.buildUponParameters().setTunnelingEnabled(enabled))
+    }
+    var tunnelingWanted = false
     private var http: OkHttpClient? = null
     private var currentUrl: String? = null
     private var triedHls = false
@@ -43,11 +55,20 @@ object PlayerHolder {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 50_000, 1_500, 3_000)
             .build()
+        val ts = DefaultTrackSelector(context.applicationContext)
+        ts.setParameters(ts.buildUponParameters().setTunnelingEnabled(tunnelingWanted))
+        trackSelector = ts
         val p = ExoPlayer.Builder(context.applicationContext)
+            .setTrackSelector(ts)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setLoadControl(loadControl)
             .build()
         p.addListener(object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                val fps = p.videoFormat?.frameRate ?: -1f
+                if (fps > 0f) onFrameRate?.invoke(fps)
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) error = null

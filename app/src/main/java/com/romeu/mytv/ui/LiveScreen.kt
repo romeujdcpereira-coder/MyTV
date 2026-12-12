@@ -80,7 +80,7 @@ fun LiveScreen(vm: AppViewModel) {
 
     // Entering the screen: resume the preview and put the remote on the current channel.
     LaunchedEffect(Unit) {
-        vm.replayCurrent()
+        if (vm.liveLayout != "list") vm.replayCurrent()
         val gi = groups.indexOf(vm.selectedGroup).coerceAtLeast(0)
         groupState.scrollToItem(gi)
         val ci = channels.indexOfFirst { it.key == vm.currentChannel?.key }
@@ -177,7 +177,8 @@ fun LiveScreen(vm: AppViewModel) {
         }
 
         // ---- channels ----
-        Column(Modifier.weight(if (groupsOpen) 0.35f else 0.55f).fillMaxHeight()) {
+        val withPreview = vm.liveLayout != "list"
+        Column(Modifier.weight(if (!withPreview) 1f else if (groupsOpen) 0.35f else 0.55f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Header(
                     if (searching && vm.search.isNotBlank()) tr("Recherche") + " · ${channels.size}"
@@ -230,14 +231,14 @@ fun LiveScreen(vm: AppViewModel) {
                             else -> null
                         },
                         onLongClick = { channelMenu = ch },
-                        onClick = { if (isCurrent) vm.push(Screen.Fullscreen) else vm.play(ch) },
+                        onClick = { if (isCurrent || vm.liveLayout == "list") vm.watchFullscreen(ch) else vm.play(ch) },
                     ) { f -> ChannelRow(ch, f, ch.key in vm.favorites, onMore = { channelMenu = ch }) }
                 }
             }
         }
 
         // ---- preview ----
-        Column(Modifier.weight(if (groupsOpen) 0.38f else 0.45f).fillMaxHeight()) {
+        if (withPreview) Column(Modifier.weight(if (groupsOpen) 0.38f else 0.45f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Header(vm.current?.name ?: "", Modifier.weight(1f))
                 PillButton("📅 " + tr("Guide TV"), small = true) { vm.push(Screen.Guide) }
@@ -279,7 +280,7 @@ fun LiveScreen(vm: AppViewModel) {
             items = listOf(
                 MenuItem(if (fav) tr("Retirer des favoris") else tr("Ajouter aux favoris")) { vm.toggleFavorite(ch) },
                 MenuItem(if (hidden) tr("Afficher la chaîne") else tr("Masquer la chaîne")) { vm.toggleHiddenChannel(ch) },
-                MenuItem(tr("Regarder en plein écran")) { vm.play(ch); vm.push(Screen.Fullscreen) },
+                MenuItem(tr("Regarder en plein écran")) { vm.watchFullscreen(ch) },
             ) + if (fav && vm.selectedGroup == GROUP_FAVORITES && !searching) listOf(
                 MenuItem("▲ " + tr("Monter dans les favoris")) { vm.moveFavorite(ch, -1) },
                 MenuItem("▼ " + tr("Descendre dans les favoris")) { vm.moveFavorite(ch, 1) },

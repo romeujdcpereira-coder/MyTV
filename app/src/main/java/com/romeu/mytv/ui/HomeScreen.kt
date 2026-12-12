@@ -112,6 +112,7 @@ fun HomeScreen(vm: AppViewModel) {
             }
             Spacer(Modifier.height(10.dp))
             Text(tr("MyTV est un lecteur : aucune chaîne n'est fournie avec l'appli."), color = C.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(COPYRIGHT, color = C.muted, fontSize = 12.sp, textAlign = TextAlign.Center)
         }
 
         // Always reachable, even if the screen is too short to show the buttons above.

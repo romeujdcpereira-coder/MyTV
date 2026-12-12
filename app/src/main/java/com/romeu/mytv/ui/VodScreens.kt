@@ -176,7 +176,7 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
                     color = C.muted, fontSize = 16.sp,
                 )
                 else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(132.dp),
+                    columns = GridCells.Adaptive(if (vm.bigPosters) 170.dp else 120.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
