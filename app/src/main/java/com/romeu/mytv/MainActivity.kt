@@ -82,8 +82,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         (vm.screen as? Screen.VodPlayer)?.let { s ->
-            val p = PlayerHolder.get(this)
-            if (p.duration > 0) vm.savePosition(s.key, p.currentPosition, p.duration)
+            val d = PlayerHolder.duration()
+            if (d > 0) vm.savePosition(s.key, PlayerHolder.position(), d)
         }
         PlayerHolder.stop()
     }

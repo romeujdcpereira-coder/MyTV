@@ -20,7 +20,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import okhttp3.OkHttpClient
 
-data class TrackOption(val label: String, val group: TrackGroup, val index: Int, val selected: Boolean)
+data class TrackOption(val label: String, val group: TrackGroup?, val index: Int, val selected: Boolean, val id: Int = -1)
 
 /** One shared ExoPlayer for the preview and the full-screen view, so switching between them is instant. */
 object PlayerHolder {
@@ -41,9 +41,26 @@ object PlayerHolder {
     private var triedHls = false
 
     var error by mutableStateOf<String?>(null)
-        private set
+        internal set
     var buffering by mutableStateOf(false)
-        private set
+        internal set
+
+    /** "exo" = MyTV's player (ExoPlayer), "vlc" = embedded VLC. */
+    var engine by mutableStateOf("exo")
+    val isVlc get() = engine == "vlc"
+
+    /** Called when a film or episode reaches its end. */
+    var onEnded: (() -> Unit)? = null
+
+    fun position(): Long = if (isVlc) VlcEngine.position() else player?.currentPosition ?: 0L
+    fun duration(): Long = if (isVlc) VlcEngine.duration() else player?.duration?.takeIf { it > 0 } ?: 0L
+    fun seekTo(ms: Long) { if (isVlc) VlcEngine.seekTo(ms) else player?.seekTo(ms.coerceAtLeast(0)) }
+
+    fun switchEngine(e: String) {
+        if (e == engine) return
+        stop()
+        engine = e
+    }
 
     fun init(client: OkHttpClient) {
         http = client
@@ -70,6 +87,7 @@ object PlayerHolder {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) onEnded?.invoke()
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) error = null
             }
@@ -104,6 +122,11 @@ object PlayerHolder {
     }
 
     fun play(context: Context, url: String) {
+        if (isVlc) {
+            if (url == VlcEngine.currentUrl && error == null) { VlcEngine.resume(); return }
+            VlcEngine.play(context, url, 0)
+            return
+        }
         val p = get(context)
         if (url == currentUrl && p.playbackState != Player.STATE_IDLE && error == null) {
             p.playWhenReady = true
@@ -119,6 +142,10 @@ object PlayerHolder {
 
     /** Starts a film/episode, optionally from a saved position. */
     fun playAt(context: Context, url: String, positionMs: Long) {
+        if (isVlc) {
+            VlcEngine.play(context, url, positionMs)
+            return
+        }
         val p = get(context)
         currentUrl = url
         triedHls = false
@@ -129,22 +156,25 @@ object PlayerHolder {
     }
 
     fun pause() {
-        player?.playWhenReady = false
+        if (isVlc) VlcEngine.pause() else player?.playWhenReady = false
     }
 
     fun resume() {
-        player?.playWhenReady = true
+        if (isVlc) VlcEngine.resume() else player?.playWhenReady = true
     }
 
     fun stop() {
         player?.stop()
         currentUrl = null
+        VlcEngine.stop()
+        buffering = false
     }
 
-    fun isPlaying(): Boolean = player?.isPlaying == true
+    fun isPlaying(): Boolean = if (isVlc) VlcEngine.isPlaying() else player?.isPlaying == true
 
     /** Audio (C.TRACK_TYPE_AUDIO) or subtitle (C.TRACK_TYPE_TEXT) tracks of the current stream. */
     fun tracks(type: Int): List<TrackOption> {
+        if (isVlc) return if (type == C.TRACK_TYPE_AUDIO) VlcEngine.audioTracks() else VlcEngine.subtitleTracks()
         val p = player ?: return emptyList()
         val out = ArrayList<TrackOption>()
         for (g in p.currentTracks.groups) {
@@ -165,14 +195,20 @@ object PlayerHolder {
     }
 
     fun selectTrack(type: Int, t: TrackOption) {
+        if (isVlc) {
+            if (type == C.TRACK_TYPE_AUDIO) VlcEngine.selectAudio(t.id) else VlcEngine.selectSubtitle(t.id)
+            return
+        }
         val p = player ?: return
+        val g = t.group ?: return
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(type, false)
-            .setOverrideForType(TrackSelectionOverride(t.group, t.index))
+            .setOverrideForType(TrackSelectionOverride(g, t.index))
             .build()
     }
 
     fun disableSubtitles() {
+        if (isVlc) { VlcEngine.selectSubtitle(-1); return }
         val p = player ?: return
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_TEXT)

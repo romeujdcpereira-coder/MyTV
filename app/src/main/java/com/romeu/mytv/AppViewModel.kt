@@ -144,7 +144,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bigPosters by mutableStateOf(store.bigPosters)
         private set
-    var externalPlayer by mutableStateOf(store.externalPlayer)
+    var engine by mutableStateOf(store.engine)
         private set
     var matchFrameRate by mutableStateOf(store.matchFrameRate)
         private set
@@ -172,6 +172,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         CastManager.init(app)
         com.romeu.mytv.ui.C.select(store.theme)
         PlayerHolder.tunnelingWanted = store.tunneling
+        PlayerHolder.engine = store.engine
         checkUpdate(silent = true)
         addStarterListIfNeeded()
         val pl = playlists
@@ -543,7 +544,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         seriesName: String? = null,
     ) {
         PlayerHolder.stop()
-        if (openExternal(url, title)) return
         push(Screen.VodPlayer(title, url, key, next, startAt, seriesName))
     }
 
@@ -656,7 +656,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setTheme(id: String) { themeId = id; store.theme = id; com.romeu.mytv.ui.C.select(id) }
     fun changeLiveLayout(v: String) { liveLayout = v; store.liveLayout = v }
     fun changeBigPosters(v: Boolean) { bigPosters = v; store.bigPosters = v }
-    fun changeExternalPlayer(v: String) { externalPlayer = v; store.externalPlayer = v }
+    fun changeEngine(v: String) {
+        engine = v
+        store.engine = v
+        PlayerHolder.switchEngine(v)
+    }
     fun changeMatchFrameRate(v: Boolean) { matchFrameRate = v; store.matchFrameRate = v }
     fun changeTunneling(v: Boolean) {
         tunneling = v
@@ -674,25 +678,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadGuide(force = true)
     }
 
-    /** Opens a stream in the chosen external app. Returns false if MyTV's own player should be used. */
-    private fun openExternal(url: String, title: String): Boolean {
-        val pkg = externalPlayer
-        if (pkg.isEmpty()) return false
-        PlayerHolder.stop()
-        if (!com.romeu.mytv.player.ExternalPlayer.open(getApplication<Application>(), pkg, url, title)) {
-            notice = tr("%s n'est pas installé : lecture dans MyTV", com.romeu.mytv.player.ExternalPlayer.label(pkg))
-            return false
-        }
-        return true
-    }
-
-    /** Full screen for a live channel, in MyTV or the chosen external app. */
+    /** Full screen for a live channel. */
     fun watchFullscreen(ch: Channel) {
-        if (currentChannel?.key != ch.key || CastManager.device != null) play(ch)
-        if (openExternal(ch.url, ch.name)) return
-        if (currentChannel?.key == ch.key && screen != Screen.Fullscreen) {
-            PlayerHolder.play(getApplication<Application>(), ch.url)
-        }
+        if (currentChannel?.key != ch.key) play(ch) else PlayerHolder.play(getApplication<Application>(), ch.url)
         push(Screen.Fullscreen)
     }
 

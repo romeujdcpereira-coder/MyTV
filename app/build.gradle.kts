@@ -15,6 +15,10 @@ android {
         targetSdk = 34
         versionCode = buildNumber
         versionName = "1.0.$buildNumber"
+        // TV boxes and phones are ARM: leaving out x86 keeps the APK smaller with VLC inside.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     // The signing key never lives in the repo: CI writes it from a GitHub secret.
@@ -74,6 +78,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-cast:$media3")
+    implementation("org.videolan.android:libvlc-all:3.7.6")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
 

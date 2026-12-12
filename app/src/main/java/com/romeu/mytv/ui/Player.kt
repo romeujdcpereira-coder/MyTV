@@ -40,9 +40,41 @@ val RESIZE_MODES = listOf(
     AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom",
 )
 
-/** Video surface bound to the shared player. */
+/** Video surface bound to the shared player (MyTV's engine or VLC). */
 @Composable
 fun PlayerSurface(modifier: Modifier = Modifier, resizeMode: Int = AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+    if (PlayerHolder.isVlc) {
+        val scale = when (resizeMode) {
+            AspectRatioFrameLayout.RESIZE_MODE_FILL -> 1
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> 2
+            else -> 0
+        }
+        VlcSurface(modifier, scale)
+    } else {
+        ExoSurface(modifier, resizeMode)
+    }
+}
+
+@Composable
+fun VlcSurface(modifier: Modifier = Modifier, scale: Int = 0) {
+    val ctx = LocalContext.current
+    val layout = remember {
+        org.videolan.libvlc.util.VLCVideoLayout(ctx).apply {
+            isFocusable = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+    }
+    DisposableEffect(layout) {
+        com.romeu.mytv.player.VlcEngine.attach(ctx, layout)
+        onDispose { com.romeu.mytv.player.VlcEngine.detach(layout) }
+    }
+    LaunchedEffect(scale) { com.romeu.mytv.player.VlcEngine.setScale(scale) }
+    AndroidView(factory = { layout }, modifier = modifier)
+}
+
+@Composable
+private fun ExoSurface(modifier: Modifier, resizeMode: Int) {
     val ctx = LocalContext.current
     val view = remember {
         PlayerView(ctx).apply {

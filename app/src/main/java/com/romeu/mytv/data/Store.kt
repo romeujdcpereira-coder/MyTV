@@ -116,9 +116,10 @@ class Store(context: Context) {
         get() = prefs.getBoolean("big_posters", false)
         set(v) = prefs.edit().putBoolean("big_posters", v).apply()
 
-    var externalPlayer: String
-        get() = prefs.getString("ext_player", "") ?: ""
-        set(v) = prefs.edit().putString("ext_player", v).apply()
+    /** "exo" = MyTV's player, "vlc" = embedded VLC. */
+    var engine: String
+        get() = prefs.getString("engine", "exo") ?: "exo"
+        set(v) = prefs.edit().putString("engine", v).apply()
 
     var matchFrameRate: Boolean
         get() = prefs.getBoolean("afr", true)

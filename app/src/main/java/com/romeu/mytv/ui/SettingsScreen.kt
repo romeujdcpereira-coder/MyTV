@@ -110,7 +110,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
             // ---- playback ----
             Section(tr("Lecture"))
-            SettingRow(tr("Lecteur vidéo"), tr(com.romeu.mytv.player.ExternalPlayer.label(vm.externalPlayer))) { playerMenu = true }
+            SettingRow(tr("Lecteur vidéo"), if (vm.engine == "vlc") tr("VLC (intégré)") else tr("MyTV (intégré)")) { playerMenu = true }
             SettingRow(tr("Adapter la fréquence de l'écran à la vidéo (fluidité)"), yesNo(vm.matchFrameRate)) {
                 vm.changeMatchFrameRate(!vm.matchFrameRate)
             }
@@ -175,13 +175,10 @@ fun SettingsScreen(vm: AppViewModel) {
     if (playerMenu) {
         MenuDialog(
             title = tr("Lecteur vidéo"),
-            items = com.romeu.mytv.player.ExternalPlayer.choices.map { (pkg, label) ->
-                val installed = pkg.isEmpty() || pkg == com.romeu.mytv.player.ExternalPlayer.ASK ||
-                    com.romeu.mytv.player.ExternalPlayer.isInstalled(ctx, pkg)
-                MenuItem((if (pkg == vm.externalPlayer) "✓ " else "") + tr(label) + if (installed) "" else " · " + tr("non installé")) {
-                    vm.changeExternalPlayer(pkg)
-                }
-            },
+            items = listOf(
+                MenuItem((if (vm.engine == "exo") "✓ " else "") + tr("MyTV (intégré)") + " · " + tr("rapide, conseillé")) { vm.changeEngine("exo") },
+                MenuItem((if (vm.engine == "vlc") "✓ " else "") + tr("VLC (intégré)") + " · " + tr("meilleur pour les chaînes entrelacées (sport)")) { vm.changeEngine("vlc") },
+            ),
             onDismiss = { playerMenu = false },
         )
     }
