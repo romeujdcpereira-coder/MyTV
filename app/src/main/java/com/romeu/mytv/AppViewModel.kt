@@ -96,6 +96,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         PlayerHolder.init(repo.http)
+        repo.onPlaylistFixed = { fixed ->
+            viewModelScope.launch {
+                playlists = playlists.map { if (it.id == fixed.id) fixed else it }
+                if (current?.id == fixed.id) current = fixed
+            }
+        }
         I18n.lang = store.language ?: java.util.Locale.getDefault().language
             .takeIf { code -> I18n.languages.any { it.first == code } } ?: "fr"
         CastManager.init(app)

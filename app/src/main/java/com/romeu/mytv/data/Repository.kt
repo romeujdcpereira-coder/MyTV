@@ -59,13 +59,44 @@ class Repository(private val context: Context) {
         }
         if (!force && cached != null && !stale) return@withContext cached
         try {
-            val fresh = fetch(p)
+            val fresh = fetchWithHttpFallback(p)
             writeCache(p.id, fresh)
             refreshedThisSession += p.id
             fresh
         } catch (e: Exception) {
-            cached?.copy(offline = true) ?: throw e
+            cached?.copy(offline = true) ?: throw IllegalStateException(friendly(e), e)
         }
+    }
+
+    /**
+     * Many IPTV servers only speak plain HTTP (often on port 8080). If the address was typed with
+     * https://, the TLS handshake fails: retry with http:// and remember the working address.
+     */
+    private fun fetchWithHttpFallback(p: Playlist): LiveContent = try {
+        fetch(p)
+    } catch (e: javax.net.ssl.SSLException) {
+        val fixed = p.copy(
+            url = p.url.trim().replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "http://"),
+            server = p.server.trim().replaceFirst(Regex("^https://", RegexOption.IGNORE_CASE), "http://"),
+        )
+        if (fixed == p) throw e
+        val result = fetch(fixed)
+        store.playlists = store.playlists.map { if (it.id == p.id) fixed else it }
+        onPlaylistFixed?.invoke(fixed)
+        result
+    }
+
+    /** Called when an address was corrected automatically, so the screen shows the new one. */
+    var onPlaylistFixed: ((Playlist) -> Unit)? = null
+
+    private fun friendly(e: Exception): String = when (e) {
+        is java.net.UnknownHostException -> "serveur introuvable, vérifie l'adresse"
+        is java.net.SocketTimeoutException -> "le serveur ne répond pas"
+        is java.net.ConnectException -> "connexion refusée par le serveur (adresse ou port incorrect ?)"
+        is javax.net.ssl.SSLException -> "problème de connexion sécurisée, essaie l'adresse avec http://"
+        is com.google.gson.JsonParseException, is IllegalStateException ->
+            e.message?.takeIf { it.isNotBlank() && !it.startsWith("Expected") } ?: "réponse du serveur illisible (identifiants ?)"
+        else -> e.message ?: e.javaClass.simpleName
     }
 
     private fun fetch(p: Playlist): LiveContent = when (p.type) {
