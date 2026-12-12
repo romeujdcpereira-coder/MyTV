@@ -33,11 +33,13 @@ jobs:
           if [ -n "$SIGNING_KEY_B64" ] && [ -n "$SIGNING_PASSWORD" ]; then
             echo "$SIGNING_KEY_B64" | base64 -d > app/mytv.keystore
             echo "SIGNING_PASSWORD=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_NOTE=" >> "$GITHUB_ENV"
           else
             echo "::warning::Pas de cle de signature en secret : cle temporaire (les mises a jour demanderont de desinstaller)."
             keytool -genkeypair -keystore app/mytv.keystore -alias mytv -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass android -keypass android -dname "CN=MyTV, C=FR"
             echo "SIGNING_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_NOTE= (cle temporaire)" >> "$GITHUB_ENV"
           fi
 
       - name: Build
@@ -53,7 +55,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: MyTV 1.0.${{ github.run_number }}
+          name: MyTV 1.0.${{ github.run_number }}${{ env.KEY_NOTE }}
           make_latest: true
           files: MyTV.apk
 
