@@ -30,6 +30,7 @@ sealed interface Screen {
 
 const val GROUP_FAVORITES = "\u0000fav"
 const val GROUP_ALL = "\u0000all"
+const val STARTER_URL = "https://iptv-org.github.io/iptv/countries/fr.m3u"
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val repo = Repository(app)
@@ -81,6 +82,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         PlayerHolder.init(repo.http)
+        addStarterListIfNeeded()
         val pl = playlists
         val cur = pl.firstOrNull { it.id == store.currentPlaylistId } ?: pl.firstOrNull()
         if (cur == null) {
@@ -90,6 +92,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backStack += Screen.Home
             openPlaylist(cur, navigate = false)
         }
+    }
+
+    /**
+     * First launch: add a free, legal list (public free-to-air French channels collected by the
+     * open-source iptv-org project) so the app opens straight on the home screen.
+     */
+    private fun addStarterListIfNeeded() {
+        if (store.starterAdded || playlists.isNotEmpty()) return
+        val starter = Playlist(
+            id = "starter-fr",
+            name = "Chaînes gratuites (France)",
+            type = com.romeu.mytv.data.SourceType.M3U,
+            url = STARTER_URL,
+        )
+        playlists = listOf(starter)
+        store.playlists = playlists
+        store.currentPlaylistId = starter.id
+        store.starterAdded = true
     }
 
     // ---------- navigation ----------

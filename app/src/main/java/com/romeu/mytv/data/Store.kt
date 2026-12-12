@@ -49,6 +49,11 @@ class Store(context: Context) {
             .apply()
     }
 
+    /** True once the free starter list has been added, so deleting it doesn't bring it back. */
+    var starterAdded: Boolean
+        get() = prefs.getBoolean("starter_added", false)
+        set(v) = prefs.edit().putBoolean("starter_added", v).apply()
+
     var autoplayLast: Boolean
         get() = prefs.getBoolean("autoplay_last", false)
         set(v) = prefs.edit().putBoolean("autoplay_last", v).apply()
