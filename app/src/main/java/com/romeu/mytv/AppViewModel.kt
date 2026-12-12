@@ -654,11 +654,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- appearance & player ----------
     fun setTheme(id: String) { themeId = id; store.theme = id; com.romeu.mytv.ui.C.select(id) }
-    fun setLiveLayout(v: String) { liveLayout = v; store.liveLayout = v }
-    fun setBigPosters(v: Boolean) { bigPosters = v; store.bigPosters = v }
-    fun setExternalPlayer(v: String) { externalPlayer = v; store.externalPlayer = v }
-    fun setMatchFrameRate(v: Boolean) { matchFrameRate = v; store.matchFrameRate = v }
-    fun setTunneling(v: Boolean) {
+    fun changeLiveLayout(v: String) { liveLayout = v; store.liveLayout = v }
+    fun changeBigPosters(v: Boolean) { bigPosters = v; store.bigPosters = v }
+    fun changeExternalPlayer(v: String) { externalPlayer = v; store.externalPlayer = v }
+    fun changeMatchFrameRate(v: Boolean) { matchFrameRate = v; store.matchFrameRate = v }
+    fun changeTunneling(v: Boolean) {
         tunneling = v
         store.tunneling = v
         PlayerHolder.tunnelingWanted = v

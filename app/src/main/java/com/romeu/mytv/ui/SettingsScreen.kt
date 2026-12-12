@@ -103,18 +103,18 @@ fun SettingsScreen(vm: AppViewModel) {
             SettingRow(
                 tr("Disposition du direct"),
                 if (vm.liveLayout == "list") tr("Liste large, OK = plein écran") else tr("3 colonnes avec aperçu"),
-            ) { vm.setLiveLayout(if (vm.liveLayout == "list") "preview" else "list") }
+            ) { vm.changeLiveLayout(if (vm.liveLayout == "list") "preview" else "list") }
             SettingRow(tr("Taille des affiches"), if (vm.bigPosters) tr("Grandes") else tr("Petites")) {
-                vm.setBigPosters(!vm.bigPosters)
+                vm.changeBigPosters(!vm.bigPosters)
             }
 
             // ---- playback ----
             Section(tr("Lecture"))
             SettingRow(tr("Lecteur vidéo"), tr(com.romeu.mytv.player.ExternalPlayer.label(vm.externalPlayer))) { playerMenu = true }
             SettingRow(tr("Adapter la fréquence de l'écran à la vidéo (fluidité)"), yesNo(vm.matchFrameRate)) {
-                vm.setMatchFrameRate(!vm.matchFrameRate)
+                vm.changeMatchFrameRate(!vm.matchFrameRate)
             }
-            SettingRow(tr("Mode tunnel (Shield, à tester)"), yesNo(vm.tunneling)) { vm.setTunneling(!vm.tunneling) }
+            SettingRow(tr("Mode tunnel (Shield, à tester)"), yesNo(vm.tunneling)) { vm.changeTunneling(!vm.tunneling) }
             SettingRow(tr("Relancer la dernière chaîne au démarrage"), yesNo(vm.autoplayLast)) {
                 vm.setAutoplay(!vm.autoplayLast)
             }
@@ -179,7 +179,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 val installed = pkg.isEmpty() || pkg == com.romeu.mytv.player.ExternalPlayer.ASK ||
                     com.romeu.mytv.player.ExternalPlayer.isInstalled(ctx, pkg)
                 MenuItem((if (pkg == vm.externalPlayer) "✓ " else "") + tr(label) + if (installed) "" else " · " + tr("non installé")) {
-                    vm.setExternalPlayer(pkg)
+                    vm.changeExternalPlayer(pkg)
                 }
             },
             onDismiss = { playerMenu = false },
