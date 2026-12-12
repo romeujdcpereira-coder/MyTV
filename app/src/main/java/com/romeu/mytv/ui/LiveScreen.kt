@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +60,8 @@ fun LiveScreen(vm: AppViewModel) {
         groups.associateWith { vm.groupCount(it) }
     }
     var searching by remember { mutableStateOf(false) }
+    // The category column folds away once a category is chosen, so the channel names have room.
+    var groupsOpen by remember { mutableStateOf(vm.currentChannel == null) }
     val channels = remember(
         vm.selectedGroup, vm.content, vm.favoriteOrder, vm.hiddenChannels, vm.hiddenGroups, vm.showHidden, vm.channelSort,
         vm.search, searching,
@@ -72,6 +75,7 @@ fun LiveScreen(vm: AppViewModel) {
     var groupMenu by remember { mutableStateOf<String?>(null) }
     var channelMenu by remember { mutableStateOf<Channel?>(null) }
     var focusChannelsAfterGroupClick by remember { mutableStateOf(false) }
+    var refocusChannels by remember { mutableStateOf(0) }
     val vpnBlocked = vpnGuard(vm)
 
     // Entering the screen: resume the preview and put the remote on the current channel.
@@ -88,8 +92,15 @@ fun LiveScreen(vm: AppViewModel) {
         delay(120)
         runCatching { groupFocus.requestFocus() }
     }
+    // Opening the category list puts the remote on the current category.
+    LaunchedEffect(groupsOpen) {
+        if (!groupsOpen) return@LaunchedEffect
+        groupState.scrollToItem(groups.indexOf(vm.selectedGroup).coerceAtLeast(0))
+        delay(100)
+        runCatching { groupFocus.requestFocus() }
+    }
     // After choosing a category, jump to its first channel.
-    LaunchedEffect(vm.selectedGroup) {
+    LaunchedEffect(vm.selectedGroup, refocusChannels) {
         if (!focusChannelsAfterGroupClick) return@LaunchedEffect
         focusChannelsAfterGroupClick = false
         chState.scrollToItem(0)
@@ -98,8 +109,25 @@ fun LiveScreen(vm: AppViewModel) {
     }
 
     Row(Modifier.fillMaxSize().background(C.bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // ---- categories (folded) ----
+        if (!groupsOpen) {
+            FocusBox(
+                modifier = Modifier.width(58.dp).fillMaxHeight()
+                    .onFocusChanged { if (it.isFocused) groupsOpen = true },
+                onClick = { groupsOpen = true },
+            ) { f ->
+                Column(
+                    Modifier.fillMaxSize().padding(vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("☰", color = if (f) C.accentDark else C.accent, fontSize = 26.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("▶", color = if (f) C.accentDark else C.muted, fontSize = 14.sp)
+                }
+            }
+        }
         // ---- categories ----
-        Column(Modifier.weight(0.27f).fillMaxHeight()) {
+        if (groupsOpen) Column(Modifier.weight(0.27f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Header(tr("Catégories"), Modifier.weight(1f))
                 PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups) }
@@ -116,10 +144,8 @@ fun LiveScreen(vm: AppViewModel) {
                         onLongClick = if (g != GROUP_ALL && g != GROUP_FAVORITES) ({ groupMenu = g }) else null,
                         onClick = {
                             focusChannelsAfterGroupClick = true
-                            if (vm.selectedGroup == g) {
-                                focusChannelsAfterGroupClick = false
-                                runCatching { firstChFocus.requestFocus() }
-                            }
+                            groupsOpen = false
+                            if (vm.selectedGroup == g) refocusChannels++
                             vm.selectedGroup = g
                         },
                     ) { f ->
@@ -151,7 +177,7 @@ fun LiveScreen(vm: AppViewModel) {
         }
 
         // ---- channels ----
-        Column(Modifier.weight(0.35f).fillMaxHeight()) {
+        Column(Modifier.weight(if (groupsOpen) 0.35f else 0.55f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Header(
                     if (searching && vm.search.isNotBlank()) tr("Recherche") + " · ${channels.size}"
@@ -162,7 +188,12 @@ fun LiveScreen(vm: AppViewModel) {
                     searching = !searching
                     if (!searching) vm.search = ""
                 }
-                PillButton("⇅ " + tr(vm.channelSort.label), small = true) { vm.cycleChannelSort() }
+                val sortShort = when (vm.channelSort) {
+                    com.romeu.mytv.data.SortMode.ALPHA -> "⇅ A-Z"
+                    com.romeu.mytv.data.SortMode.NUMBER -> "⇅ N°"
+                    else -> "⇅"
+                }
+                PillButton(sortShort, small = true) { vm.cycleChannelSort() }
             }
             if (searching) {
                 androidx.compose.material3.OutlinedTextField(
@@ -203,12 +234,10 @@ fun LiveScreen(vm: AppViewModel) {
                     ) { f -> ChannelRow(ch, f, ch.key in vm.favorites, onMore = { channelMenu = ch }) }
                 }
             }
-            Text(tr("OK : aperçu, puis OK pour le plein écran · Appui long : options"), color = C.muted, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 8.dp))
         }
 
         // ---- preview ----
-        Column(Modifier.weight(0.38f).fillMaxHeight()) {
+        Column(Modifier.weight(if (groupsOpen) 0.38f else 0.45f).fillMaxHeight()) {
             Header(vm.current?.name ?: "")
             Spacer(Modifier.height(10.dp))
             Box(
