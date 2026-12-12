@@ -78,7 +78,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-cast:$media3")
-    implementation("org.videolan.android:libvlc-all:3.7.6")
+    implementation("org.videolan.android:libvlc-all:3.6.0")
     implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("androidx.core:core-ktx:1.13.1")
 
