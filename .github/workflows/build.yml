@@ -1,0 +1,79 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Restore signing key
+        shell: bash
+        env:
+          SIGNING_KEY_B64: ${{ secrets.SIGNING_KEY_B64 }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEY_B64" ] && [ -n "$SIGNING_PASSWORD" ]; then
+            echo "$SIGNING_KEY_B64" | base64 -d > app/mytv.keystore
+            echo "SIGNING_PASSWORD=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Pas de cle de signature en secret : cle temporaire (les mises a jour demanderont de desinstaller)."
+            keytool -genkeypair -keystore app/mytv.keystore -alias mytv -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android -dname "CN=MyTV, C=FR"
+            echo "SIGNING_PASSWORD=android" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk MyTV.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: MyTV 1.0.${{ github.run_number }}
+          make_latest: true
+          files: MyTV.apk
+
+      - name: Report failure
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Build #${{ github.run_number }} (commit ${{ github.sha }})"
+            echo
+            echo '```'
+            if [ -f build.log ]; then
+              grep -E "^e: |error:|What went wrong|Could not|Unresolved|FAILURE" -A4 build.log | head -c 30000
+              echo "----- fin du log -----"
+              tail -c 20000 build.log
+            else
+              echo "Pas de build.log : echec avant la compilation."
+            fi
+            echo '```'
+          } > report.md
+          gh issue create --repo "${{ github.repository }}" --title "Build #${{ github.run_number }} en echec" --body-file report.md

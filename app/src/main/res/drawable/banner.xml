@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp" android:height="180dp"
+    android:viewportWidth="320" android:viewportHeight="180">
+    <path android:fillColor="#0E1A2B" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#22D3B6" android:pathData="M40,60h70a8,8 0,0 1,8 8v44a8,8 0,0 1,-8 8h-70a8,8 0,0 1,-8 -8v-44a8,8 0,0 1,8 -8z" />
+    <path android:fillColor="#0E1A2B" android:pathData="M66,74l22,16l-22,16z" />
+    <!-- "MyTV" drawn as simple strokes -->
+    <path android:fillColor="#FFFFFF" android:pathData="M140,70h8l10,22l10,-22h8v40h-8v-26l-8,18h-4l-8,-18v26h-8z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M184,80h8l8,18l8,-18h8l-16,36h-8l4,-9z" />
+    <path android:fillColor="#22D3B6" android:pathData="M222,70h30v8h-11v32h-8v-32h-11z" />
+    <path android:fillColor="#22D3B6" android:pathData="M254,70h8l9,30l9,-30h8l-13,40h-8z" />
+</vector>

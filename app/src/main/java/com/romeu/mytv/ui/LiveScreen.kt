@@ -1,0 +1,280 @@
+package com.romeu.mytv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.romeu.mytv.AppViewModel
+import com.romeu.mytv.GROUP_ALL
+import com.romeu.mytv.GROUP_FAVORITES
+import com.romeu.mytv.Screen
+import com.romeu.mytv.data.Channel
+import com.romeu.mytv.data.EpgEntry
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val hourFmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
+
+@Composable
+fun LiveScreen(vm: AppViewModel) {
+    val groups = remember(vm.content, vm.hiddenGroups, vm.showHidden, vm.groupSort) { vm.visibleGroups() }
+    val counts = remember(groups, vm.favorites, vm.hiddenChannels, vm.channelSort) {
+        groups.associateWith { vm.groupCount(it) }
+    }
+    val channels = remember(
+        vm.selectedGroup, vm.content, vm.favorites, vm.hiddenChannels, vm.hiddenGroups, vm.showHidden, vm.channelSort,
+    ) { vm.channelsFor(vm.selectedGroup) }
+
+    val groupState = rememberLazyListState()
+    val chState = rememberLazyListState()
+    val groupFocus = remember { FocusRequester() }
+    val currentFocus = remember { FocusRequester() }
+    val firstChFocus = remember { FocusRequester() }
+    var groupMenu by remember { mutableStateOf<String?>(null) }
+    var channelMenu by remember { mutableStateOf<Channel?>(null) }
+    var focusChannelsAfterGroupClick by remember { mutableStateOf(false) }
+    val vpnBlocked = vpnGuard(vm)
+
+    // Entering the screen: resume the preview and put the remote on the current channel.
+    LaunchedEffect(Unit) {
+        vm.replayCurrent()
+        val gi = groups.indexOf(vm.selectedGroup).coerceAtLeast(0)
+        groupState.scrollToItem(gi)
+        val ci = channels.indexOfFirst { it.key == vm.currentChannel?.key }
+        if (ci >= 0) {
+            chState.scrollToItem(ci)
+            delay(120)
+            if (runCatching { currentFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+        }
+        delay(120)
+        runCatching { groupFocus.requestFocus() }
+    }
+    // After choosing a category, jump to its first channel.
+    LaunchedEffect(vm.selectedGroup) {
+        if (!focusChannelsAfterGroupClick) return@LaunchedEffect
+        focusChannelsAfterGroupClick = false
+        chState.scrollToItem(0)
+        delay(120)
+        runCatching { firstChFocus.requestFocus() }.onFailure { runCatching { currentFocus.requestFocus() } }
+    }
+
+    Row(Modifier.fillMaxSize().background(C.bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // ---- categories ----
+        Column(Modifier.weight(0.27f).fillMaxHeight()) {
+            Header("Catégories")
+            LazyColumn(state = groupState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                itemsIndexed(groups, key = { _, g -> g }) { _, g ->
+                    val isHidden = g in vm.hiddenGroups
+                    FocusBox(
+                        modifier = Modifier.fillMaxWidth(),
+                        selected = g == vm.selectedGroup,
+                        dimmed = isHidden,
+                        focusRequester = if (g == vm.selectedGroup) groupFocus else null,
+                        onLongClick = if (g != GROUP_ALL && g != GROUP_FAVORITES) ({ groupMenu = g }) else null,
+                        onClick = {
+                            focusChannelsAfterGroupClick = true
+                            if (vm.selectedGroup == g) {
+                                focusChannelsAfterGroupClick = false
+                                runCatching { firstChFocus.requestFocus() }
+                            }
+                            vm.selectedGroup = g
+                        },
+                    ) { f ->
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val icon = when (g) { GROUP_FAVORITES -> "♥ "; GROUP_ALL -> "☰ "; else -> "" }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    icon + vm.groupLabel(g), color = if (f) C.accentDark else C.text, fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    (if (isHidden) "Masquée · " else "") + "${counts[g] ?: 0} chaînes",
+                                    color = if (f) C.accentDark else C.muted, fontSize = 13.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "toggle-hidden") {
+                    FocusBox(modifier = Modifier.fillMaxWidth(), onClick = { vm.showHidden = !vm.showHidden }) { f ->
+                        Text(
+                            if (vm.showHidden) "Cacher les éléments masqués" else "Voir les éléments masqués",
+                            color = if (f) C.accentDark else C.muted, fontSize = 15.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- channels ----
+        Column(Modifier.weight(0.35f).fillMaxHeight()) {
+            Header("${vm.groupLabel(vm.selectedGroup)} · ${channels.size}")
+            if (channels.isEmpty()) {
+                Text(
+                    if (vm.selectedGroup == GROUP_FAVORITES) "Aucun favori.\nAppui long sur une chaîne pour l'ajouter."
+                    else "Aucune chaîne ici.",
+                    color = C.muted, fontSize = 17.sp, modifier = Modifier.padding(12.dp),
+                )
+            }
+            LazyColumn(state = chState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                itemsIndexed(channels, key = { _, c -> c.key }) { i, ch ->
+                    val isCurrent = ch.key == vm.currentChannel?.key
+                    FocusBox(
+                        modifier = Modifier.fillMaxWidth(),
+                        selected = isCurrent,
+                        dimmed = ch.key in vm.hiddenChannels,
+                        focusRequester = when {
+                            isCurrent -> currentFocus
+                            i == 0 -> firstChFocus
+                            else -> null
+                        },
+                        onLongClick = { channelMenu = ch },
+                        onClick = { if (isCurrent) vm.push(Screen.Fullscreen) else vm.play(ch) },
+                    ) { f -> ChannelRow(ch, f, ch.key in vm.favorites) }
+                }
+            }
+            Text("OK : aperçu, puis OK pour le plein écran · Appui long : options", color = C.muted, fontSize = 13.sp,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+
+        // ---- preview ----
+        Column(Modifier.weight(0.38f).fillMaxHeight()) {
+            Header(vm.current?.name ?: "")
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black),
+            ) {
+                if (vm.currentChannel != null) {
+                    PlayerSurface(Modifier.fillMaxSize())
+                    PlayerOverlays(vpnBlocked, big = false)
+                } else {
+                    Text("Choisis une chaîne", color = C.muted, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            vm.currentChannel?.let { ch ->
+                Text("${ch.number}  ${ch.name}", color = C.text, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                EpgList(vm.epg)
+            }
+        }
+    }
+
+    groupMenu?.let { g ->
+        val hidden = g in vm.hiddenGroups
+        MenuDialog(
+            title = g,
+            items = listOf(MenuItem(if (hidden) "Afficher la catégorie" else "Masquer la catégorie") { vm.toggleHiddenGroup(g) }),
+            onDismiss = { groupMenu = null },
+        )
+    }
+    channelMenu?.let { ch ->
+        val fav = ch.key in vm.favorites
+        val hidden = ch.key in vm.hiddenChannels
+        MenuDialog(
+            title = ch.name,
+            items = listOf(
+                MenuItem(if (fav) "Retirer des favoris" else "Ajouter aux favoris") { vm.toggleFavorite(ch) },
+                MenuItem(if (hidden) "Afficher la chaîne" else "Masquer la chaîne") { vm.toggleHiddenChannel(ch) },
+                MenuItem("Regarder en plein écran") { vm.play(ch); vm.push(Screen.Fullscreen) },
+            ),
+            onDismiss = { channelMenu = null },
+        )
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text, color = C.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(bottom = 10.dp, start = 4.dp))
+}
+
+@Composable
+fun ChannelRow(ch: Channel, focused: Boolean, fav: Boolean) {
+    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            ch.number.toString(), color = if (focused) C.accentDark else C.muted, fontSize = 14.sp,
+            modifier = Modifier.width(44.dp),
+        )
+        Box(
+            Modifier.size(width = 52.dp, height = 34.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (ch.logo != null) {
+                AsyncImage(model = ch.logo, contentDescription = null, modifier = Modifier.fillMaxSize().padding(2.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            ch.name, color = if (focused) C.accentDark else C.text, fontSize = 17.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+        )
+        if (fav) Text("♥", color = if (focused) C.accentDark else C.accent, fontSize = 16.sp)
+    }
+}
+
+@Composable
+fun EpgList(epg: List<EpgEntry>) {
+    if (epg.isEmpty()) {
+        Text("Pas de programme disponible", color = C.muted, fontSize = 15.sp)
+        return
+    }
+    val now = System.currentTimeMillis()
+    epg.take(3).forEachIndexed { i, e ->
+        val live = now in e.start until e.end
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                .background(if (live) C.panel2 else C.panel, RoundedCornerShape(10.dp)).padding(12.dp),
+        ) {
+            Text(
+                "${hourFmt.format(Date(e.start))} – ${hourFmt.format(Date(e.end))}" + if (live) "  ·  En cours" else "",
+                color = if (live) C.accent else C.muted, fontSize = 13.sp,
+            )
+            Text(e.title, color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (live) {
+                val p = ((now - e.start).toFloat() / (e.end - e.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(progress = { p }, color = C.accent, trackColor = C.panel, modifier = Modifier.fillMaxWidth())
+                if (i == 0 && e.description.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(e.description, color = C.muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
