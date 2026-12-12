@@ -1,6 +1,7 @@
 package com.romeu.mytv.ui
 
 import androidx.compose.foundation.background
+import com.romeu.mytv.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,7 @@ fun LiveScreen(vm: AppViewModel) {
     Row(Modifier.fillMaxSize().background(C.bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         // ---- categories ----
         Column(Modifier.weight(0.27f).fillMaxHeight()) {
-            Header("Catégories")
+            Header(tr("Catégories"))
             LazyColumn(state = groupState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                 itemsIndexed(groups, key = { _, g -> g }) { _, g ->
                     val isHidden = g in vm.hiddenGroups
@@ -122,7 +123,7 @@ fun LiveScreen(vm: AppViewModel) {
                                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    (if (isHidden) "Masquée · " else "") + "${counts[g] ?: 0} chaînes",
+                                    (if (isHidden) tr("Masquée · ") else "") + tr("%d chaînes", counts[g] ?: 0),
                                     color = if (f) C.accentDark else C.muted, fontSize = 13.sp,
                                 )
                             }
@@ -132,7 +133,7 @@ fun LiveScreen(vm: AppViewModel) {
                 item(key = "toggle-hidden") {
                     FocusBox(modifier = Modifier.fillMaxWidth(), onClick = { vm.showHidden = !vm.showHidden }) { f ->
                         Text(
-                            if (vm.showHidden) "Cacher les éléments masqués" else "Voir les éléments masqués",
+                            if (vm.showHidden) tr("Cacher les éléments masqués") else tr("Voir les éléments masqués"),
                             color = if (f) C.accentDark else C.muted, fontSize = 15.sp,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         )
@@ -146,8 +147,8 @@ fun LiveScreen(vm: AppViewModel) {
             Header("${vm.groupLabel(vm.selectedGroup)} · ${channels.size}")
             if (channels.isEmpty()) {
                 Text(
-                    if (vm.selectedGroup == GROUP_FAVORITES) "Aucun favori.\nAppui long sur une chaîne pour l'ajouter."
-                    else "Aucune chaîne ici.",
+                    if (vm.selectedGroup == GROUP_FAVORITES) tr("Aucun favori.\nAppui long sur une chaîne pour l'ajouter.")
+                    else tr("Aucune chaîne ici."),
                     color = C.muted, fontSize = 17.sp, modifier = Modifier.padding(12.dp),
                 )
             }
@@ -168,7 +169,7 @@ fun LiveScreen(vm: AppViewModel) {
                     ) { f -> ChannelRow(ch, f, ch.key in vm.favorites) }
                 }
             }
-            Text("OK : aperçu, puis OK pour le plein écran · Appui long : options", color = C.muted, fontSize = 13.sp,
+            Text(tr("OK : aperçu, puis OK pour le plein écran · Appui long : options"), color = C.muted, fontSize = 13.sp,
                 modifier = Modifier.padding(top = 8.dp))
         }
 
@@ -182,7 +183,7 @@ fun LiveScreen(vm: AppViewModel) {
                     PlayerSurface(Modifier.fillMaxSize())
                     PlayerOverlays(vpnBlocked, big = false)
                 } else {
-                    Text("Choisis une chaîne", color = C.muted, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
+                    Text(tr("Choisis une chaîne"), color = C.muted, fontSize = 18.sp, modifier = Modifier.align(Alignment.Center))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -199,7 +200,7 @@ fun LiveScreen(vm: AppViewModel) {
         val hidden = g in vm.hiddenGroups
         MenuDialog(
             title = g,
-            items = listOf(MenuItem(if (hidden) "Afficher la catégorie" else "Masquer la catégorie") { vm.toggleHiddenGroup(g) }),
+            items = listOf(MenuItem(if (hidden) tr("Afficher la catégorie") else tr("Masquer la catégorie")) { vm.toggleHiddenGroup(g) }),
             onDismiss = { groupMenu = null },
         )
     }
@@ -209,9 +210,9 @@ fun LiveScreen(vm: AppViewModel) {
         MenuDialog(
             title = ch.name,
             items = listOf(
-                MenuItem(if (fav) "Retirer des favoris" else "Ajouter aux favoris") { vm.toggleFavorite(ch) },
-                MenuItem(if (hidden) "Afficher la chaîne" else "Masquer la chaîne") { vm.toggleHiddenChannel(ch) },
-                MenuItem("Regarder en plein écran") { vm.play(ch); vm.push(Screen.Fullscreen) },
+                MenuItem(if (fav) tr("Retirer des favoris") else tr("Ajouter aux favoris")) { vm.toggleFavorite(ch) },
+                MenuItem(if (hidden) tr("Afficher la chaîne") else tr("Masquer la chaîne")) { vm.toggleHiddenChannel(ch) },
+                MenuItem(tr("Regarder en plein écran")) { vm.play(ch); vm.push(Screen.Fullscreen) },
             ),
             onDismiss = { channelMenu = null },
         )
@@ -251,7 +252,7 @@ fun ChannelRow(ch: Channel, focused: Boolean, fav: Boolean) {
 @Composable
 fun EpgList(epg: List<EpgEntry>) {
     if (epg.isEmpty()) {
-        Text("Pas de programme disponible", color = C.muted, fontSize = 15.sp)
+        Text(tr("Pas de programme disponible"), color = C.muted, fontSize = 15.sp)
         return
     }
     val now = System.currentTimeMillis()
@@ -262,7 +263,7 @@ fun EpgList(epg: List<EpgEntry>) {
                 .background(if (live) C.panel2 else C.panel, RoundedCornerShape(10.dp)).padding(12.dp),
         ) {
             Text(
-                "${hourFmt.format(Date(e.start))} – ${hourFmt.format(Date(e.end))}" + if (live) "  ·  En cours" else "",
+                "${hourFmt.format(Date(e.start))} – ${hourFmt.format(Date(e.end))}" + if (live) "  ·  " + tr("En cours") else "",
                 color = if (live) C.accent else C.muted, fontSize = 13.sp,
             )
             Text(e.title, color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

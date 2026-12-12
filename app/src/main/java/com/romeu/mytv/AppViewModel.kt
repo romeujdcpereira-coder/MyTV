@@ -13,7 +13,9 @@ import com.romeu.mytv.data.LiveContent
 import com.romeu.mytv.data.Playlist
 import com.romeu.mytv.data.Repository
 import com.romeu.mytv.data.SortMode
+import com.romeu.mytv.player.CastManager
 import com.romeu.mytv.player.PlayerHolder
+import com.romeu.mytv.player.Updater
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -26,6 +28,15 @@ sealed interface Screen {
     data object Live : Screen
     data object Fullscreen : Screen
     data object Settings : Screen
+}
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val code: Long) : UpdateState
+    data class Downloading(val percent: Int) : UpdateState
+    data class Failed(val message: String) : UpdateState
 }
 
 const val GROUP_FAVORITES = "\u0000fav"
@@ -76,12 +87,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var channelSort by mutableStateOf(store.channelSort)
         private set
 
+    var update by mutableStateOf<UpdateState>(UpdateState.Idle)
+        private set
+
     private var byGroup: Map<String, List<Channel>> = emptyMap()
     private var epgJob: Job? = null
     private var startedOnce = false
 
     init {
         PlayerHolder.init(repo.http)
+        I18n.lang = store.language ?: java.util.Locale.getDefault().language
+            .takeIf { code -> I18n.languages.any { it.first == code } } ?: "fr"
+        CastManager.init(app)
+        checkUpdate(silent = true)
         addStarterListIfNeeded()
         val pl = playlists
         val cur = pl.firstOrNull { it.id == store.currentPlaylistId } ?: pl.firstOrNull()
@@ -153,6 +171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (current?.id == p.id) {
             current = null
             content = null
+            list.firstOrNull()?.let { openPlaylist(it, navigate = false) }
         }
         if (list.isEmpty()) {
             backStack.clear()
@@ -225,8 +244,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun groupLabel(g: String): String = when (g) {
-        GROUP_FAVORITES -> "Favoris"
-        GROUP_ALL -> "Toutes les chaînes"
+        GROUP_FAVORITES -> tr("Favoris")
+        GROUP_ALL -> tr("Toutes les chaînes")
         else -> g
     }
 
@@ -277,7 +296,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = current ?: return
         currentChannel = ch
         store.setLastChannel(p.id, ch.key)
-        PlayerHolder.play(getApplication<Application>(), ch.url)
+        if (CastManager.device != null) {
+            CastManager.follow(ch.name, castUrl(ch))
+        } else {
+            PlayerHolder.play(getApplication<Application>(), ch.url)
+        }
         loadEpg(ch)
     }
 
@@ -302,6 +325,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             delay(400) // don't hammer the server while zapping fast
             epg = repo.epg(p, ch)
         }
+    }
+
+    // ---------- language ----------
+    fun setLanguage(code: String) {
+        I18n.lang = code
+        store.language = code
+    }
+
+    // ---------- updates ----------
+    fun checkUpdate(silent: Boolean) {
+        if (update is UpdateState.Checking || update is UpdateState.Downloading) return
+        if (!silent) update = UpdateState.Checking
+        viewModelScope.launch {
+            val latest = Updater.latestCode(repo.http)
+            val installed = Updater.installedCode(getApplication<Application>())
+            update = when {
+                latest == null -> if (silent) UpdateState.Idle else UpdateState.Failed("GitHub")
+                latest > installed -> UpdateState.Available(latest)
+                else -> if (silent) UpdateState.Idle else UpdateState.UpToDate
+            }
+        }
+    }
+
+    fun installUpdate() {
+        if (update is UpdateState.Downloading) return
+        val ctx = getApplication<Application>()
+        update = UpdateState.Downloading(0)
+        viewModelScope.launch {
+            try {
+                val file = Updater.download(ctx, repo.http) { update = UpdateState.Downloading(it) }
+                update = UpdateState.Idle
+                Updater.install(ctx, file)
+            } catch (e: Exception) {
+                update = UpdateState.Failed(e.message ?: "?")
+            }
+        }
+    }
+
+    // ---------- casting ----------
+    /** Chromecast plays HLS but not raw MPEG-TS: Xtream servers usually offer the same channel as .m3u8. */
+    fun castUrl(ch: Channel): String =
+        if (ch.streamId != null && ch.url.endsWith(".ts")) ch.url.removeSuffix(".ts") + ".m3u8" else ch.url
+
+    fun castCurrent(route: androidx.mediarouter.media.MediaRouter.RouteInfo) {
+        val ch = currentChannel ?: return
+        CastManager.castTo(route, ch.name, castUrl(ch))
     }
 
     // ---------- settings ----------

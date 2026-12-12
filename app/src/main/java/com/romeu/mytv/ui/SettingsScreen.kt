@@ -3,6 +3,7 @@ package com.romeu.mytv.ui
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +25,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.romeu.mytv.AppViewModel
+import com.romeu.mytv.I18n
+import com.romeu.mytv.Screen
+import com.romeu.mytv.UpdateState
+import com.romeu.mytv.data.Playlist
+import com.romeu.mytv.data.SourceType
+import com.romeu.mytv.player.Updater
 import com.romeu.mytv.player.Vpn
+import com.romeu.mytv.tr
 import kotlinx.coroutines.delay
 
 @Composable
@@ -32,58 +40,115 @@ fun SettingsScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     val first = remember { FocusRequester() }
     var vpn by remember { mutableStateOf(Vpn.isActive(ctx)) }
+    var playlistMenu by remember { mutableStateOf<Playlist?>(null) }
+    var languageMenu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             vpn = Vpn.isActive(ctx)
             delay(2000)
         }
     }
-    val version = remember {
-        try {
-            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
-        } catch (e: Exception) {
-            ""
-        }
-    }
-    val yesNo = { b: Boolean -> if (b) "Oui" else "Non" }
+    val version = remember { Updater.installedName(ctx) }
+    val yesNo = { b: Boolean -> if (b) tr("Oui") else tr("Non") }
 
-    Column(
-        Modifier.fillMaxSize().background(C.bg).padding(horizontal = 140.dp, vertical = 32.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("Réglages", color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.bg)) {
+        val side = if (maxWidth < 900.dp) 24.dp else 140.dp
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = side, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(tr("Réglages"), color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
 
-        Section("Lecture")
-        SettingRow("Relancer la dernière chaîne au démarrage", yesNo(vm.autoplayLast), focusRequester = first) {
-            vm.setAutoplay(!vm.autoplayLast)
-        }
-
-        Section("Liste")
-        SettingRow("Mise à jour de la liste", vm.refreshMode.label) { vm.cycleRefreshMode() }
-        SettingRow("Tri des catégories", vm.groupSort.label) { vm.cycleGroupSort() }
-        SettingRow("Tri des chaînes", vm.channelSort.label) { vm.cycleChannelSort() }
-        SettingRow(
-            "Éléments masqués",
-            "${vm.hiddenGroups.size} catégories, ${vm.hiddenChannels.size} chaînes · Tout réafficher",
-        ) { vm.unhideAll() }
-
-        Section("VPN")
-        SettingRow("État du VPN", if (vpn) "Actif" else "Inactif") {}
-        SettingRow("Ouvrir Windscribe", "") {
-            if (!Vpn.openWindscribe(ctx)) {
-                Toast.makeText(ctx, "Windscribe n'est pas installé sur cet appareil", Toast.LENGTH_LONG).show()
+            // ---- playlists ----
+            Section(tr("Mes listes"))
+            vm.playlists.forEachIndexed { i, p ->
+                val active = p.id == vm.current?.id
+                SettingRow(
+                    (if (active) "✓ " else "") + p.name,
+                    if (active) tr("Liste active") else if (p.type == SourceType.XTREAM) "Xtream" else "M3U",
+                    focusRequester = if (i == 0) first else null,
+                ) { playlistMenu = p }
             }
-        }
-        SettingRow("Mettre la lecture en pause si le VPN se coupe", yesNo(vm.pauseWithoutVpn)) {
-            vm.setPauseNoVpn(!vm.pauseWithoutVpn)
-        }
+            SettingRow(tr("+ Ajouter une liste"), "", focusRequester = if (vm.playlists.isEmpty()) first else null) {
+                vm.push(Screen.EditPlaylist(null))
+            }
 
-        Spacer(Modifier.height(10.dp))
-        Text("MyTV $version · lecteur uniquement, aucune chaîne incluse", color = C.muted, fontSize = 14.sp)
+            // ---- language ----
+            Section(tr("Langue"))
+            SettingRow(tr("Langue de l'appli"), I18n.name(I18n.lang)) { languageMenu = true }
+
+            // ---- updates ----
+            Section(tr("Mises à jour"))
+            SettingRow(tr("Version installée"), version) {}
+            val u = vm.update
+            val (label, action) = when (u) {
+                UpdateState.Idle, UpdateState.UpToDate, is UpdateState.Failed ->
+                    tr("Rechercher une mise à jour") to { vm.checkUpdate(silent = false) }
+                UpdateState.Checking -> tr("Recherche…") to {}
+                is UpdateState.Available -> tr("Installer la version %s", "1.0.${u.code}") to { vm.installUpdate() }
+                is UpdateState.Downloading -> tr("Téléchargement… %d %%", u.percent) to {}
+            }
+            val status = when (u) {
+                UpdateState.UpToDate -> tr("MyTV est à jour")
+                is UpdateState.Failed -> tr("Échec : %s", u.message)
+                else -> ""
+            }
+            SettingRow(label, status, onClick = action)
+
+            // ---- playback ----
+            Section(tr("Lecture"))
+            SettingRow(tr("Relancer la dernière chaîne au démarrage"), yesNo(vm.autoplayLast)) {
+                vm.setAutoplay(!vm.autoplayLast)
+            }
+
+            // ---- list options ----
+            Section(tr("Liste"))
+            SettingRow(tr("Mise à jour de la liste"), tr(vm.refreshMode.label)) { vm.cycleRefreshMode() }
+            SettingRow(tr("Tri des catégories"), tr(vm.groupSort.label)) { vm.cycleGroupSort() }
+            SettingRow(tr("Tri des chaînes"), tr(vm.channelSort.label)) { vm.cycleChannelSort() }
+            SettingRow(
+                tr("Éléments masqués"),
+                tr("%d catégories, %d chaînes · Tout réafficher", vm.hiddenGroups.size, vm.hiddenChannels.size),
+            ) { vm.unhideAll() }
+
+            // ---- VPN ----
+            Section("VPN")
+            SettingRow(tr("État du VPN"), if (vpn) tr("Actif") else tr("Inactif")) {}
+            SettingRow(tr("Ouvrir Windscribe"), "") {
+                if (!Vpn.openWindscribe(ctx)) {
+                    Toast.makeText(ctx, tr("Windscribe n'est pas installé sur cet appareil"), Toast.LENGTH_LONG).show()
+                }
+            }
+            SettingRow(tr("Mettre la lecture en pause si le VPN se coupe"), yesNo(vm.pauseWithoutVpn)) {
+                vm.setPauseNoVpn(!vm.pauseWithoutVpn)
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("MyTV $version · " + tr("lecteur uniquement, aucune chaîne incluse"), color = C.muted, fontSize = 13.sp)
+        }
     }
     AutoFocus(first)
+
+    playlistMenu?.let { p ->
+        MenuDialog(
+            title = p.name,
+            items = listOf(
+                MenuItem(tr("Ouvrir")) { vm.openPlaylist(p, navigate = true) },
+                MenuItem(tr("Modifier")) { vm.push(Screen.EditPlaylist(p)) },
+                MenuItem(tr("Supprimer")) { vm.deletePlaylist(p) },
+            ),
+            onDismiss = { playlistMenu = null },
+        )
+    }
+    if (languageMenu) {
+        MenuDialog(
+            title = tr("Langue de l'appli"),
+            items = I18n.languages.map { (code, name) ->
+                MenuItem((if (code == I18n.lang) "✓ " else "") + name) { vm.setLanguage(code) }
+            },
+            onDismiss = { languageMenu = false },
+        )
+    }
 }
 
 @Composable

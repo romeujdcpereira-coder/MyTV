@@ -3,6 +3,7 @@
 package com.romeu.mytv.ui
 
 import android.view.KeyEvent as AndroidKeyEvent
+import com.romeu.mytv.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -220,7 +221,7 @@ fun MenuDialog(title: String, items: List<MenuItem>, onDismiss: () -> Unit) {
             }
             FocusBox(modifier = Modifier.fillMaxWidth(), onClick = onDismiss) { f ->
                 Text(
-                    "Fermer",
+                    tr("Fermer"),
                     color = if (f) C.accentDark else C.muted,
                     fontSize = 19.sp,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),

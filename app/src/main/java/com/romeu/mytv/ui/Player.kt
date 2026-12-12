@@ -3,6 +3,7 @@
 package com.romeu.mytv.ui
 
 import android.view.ViewGroup
+import com.romeu.mytv.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +68,7 @@ fun PlayerOverlays(vpnBlocked: Boolean, big: Boolean) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val err = PlayerHolder.error
         when {
-            vpnBlocked -> Message("VPN coupé : lecture en pause", big)
+            vpnBlocked -> Message(tr("VPN coupé : lecture en pause"), big)
             err != null -> Message(err, big)
             PlayerHolder.buffering -> CircularProgressIndicator(
                 color = C.accent,

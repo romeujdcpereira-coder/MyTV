@@ -1,6 +1,7 @@
 package com.romeu.mytv.ui
 
 import androidx.compose.foundation.background
+import com.romeu.mytv.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,7 @@ fun PlaylistsScreen(vm: AppViewModel) {
     ) {
         Logo()
         Spacer(Modifier.height(24.dp))
-        Text("Choisis ta liste", color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text(tr("Choisis ta liste"), color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(36.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             itemsIndexed(vm.playlists, key = { _, p -> p.id }) { i, p ->
@@ -90,21 +91,21 @@ fun PlaylistsScreen(vm: AppViewModel) {
                     onClick = { vm.push(Screen.EditPlaylist(null)) },
                 ) { f ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("+ Ajouter une liste", color = if (f) C.accentDark else C.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("+ Ajouter une liste"), color = if (f) C.accentDark else C.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
         Spacer(Modifier.weight(1f))
-        Text("Appui long sur une liste pour la modifier ou la supprimer", color = C.muted, fontSize = 15.sp)
+        Text(tr("Appui long sur une liste pour la modifier ou la supprimer"), color = C.muted, fontSize = 15.sp)
     }
     AutoFocus(firstFocus)
     menuFor?.let { p ->
         MenuDialog(
             title = p.name,
             items = listOf(
-                MenuItem("Modifier") { vm.push(Screen.EditPlaylist(p)) },
-                MenuItem("Supprimer") { vm.deletePlaylist(p) },
+                MenuItem(tr("Modifier")) { vm.push(Screen.EditPlaylist(p)) },
+                MenuItem(tr("Supprimer")) { vm.deletePlaylist(p) },
             ),
             onDismiss = { menuFor = null },
         )
@@ -127,33 +128,33 @@ fun EditPlaylistScreen(vm: AppViewModel, existing: Playlist?) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(if (existing == null) "Nouvelle liste" else "Modifier la liste", color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text(if (existing == null) tr("Nouvelle liste") else tr("Modifier la liste"), color = C.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             FocusBox(selected = type == SourceType.XTREAM, focusRequester = firstFocus, onClick = { type = SourceType.XTREAM }) { f ->
-                Text("Xtream (serveur + identifiants)", color = if (f) C.accentDark else C.text, fontSize = 18.sp,
+                Text(tr("Xtream (serveur + identifiants)"), color = if (f) C.accentDark else C.text, fontSize = 18.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
             FocusBox(selected = type == SourceType.M3U, onClick = { type = SourceType.M3U }) { f ->
-                Text("Lien M3U", color = if (f) C.accentDark else C.text, fontSize = 18.sp,
+                Text(tr("Lien M3U"), color = if (f) C.accentDark else C.text, fontSize = 18.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
         }
-        Field("Nom de la liste", name) { name = it }
+        Field(tr("Nom de la liste"), name) { name = it }
         if (type == SourceType.M3U) {
-            Field("Lien M3U (http://…)", url, keyboard = KeyboardType.Uri) { url = it }
+            Field(tr("Lien M3U (http://…)"), url, keyboard = KeyboardType.Uri) { url = it }
         } else {
-            Field("Serveur (http://exemple.com:8080)", server, keyboard = KeyboardType.Uri) { server = it }
-            Field("Nom d'utilisateur", user) { user = it }
-            Field("Mot de passe", pass, password = true) { pass = it }
+            Field(tr("Serveur (http://exemple.com:8080)"), server, keyboard = KeyboardType.Uri) { server = it }
+            Field(tr("Nom d'utilisateur"), user) { user = it }
+            Field(tr("Mot de passe"), pass, password = true) { pass = it }
         }
         error?.let { Text(it, color = C.danger, fontSize = 17.sp) }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            PillButton("Enregistrer") {
+            PillButton(tr("Enregistrer")) {
                 val n = name.trim().ifEmpty { if (type == SourceType.XTREAM) "Ma liste Xtream" else "Ma liste M3U" }
                 error = when {
-                    type == SourceType.M3U && !url.trim().startsWith("http") -> "Le lien doit commencer par http:// ou https://"
+                    type == SourceType.M3U && !url.trim().startsWith("http") -> tr("Le lien doit commencer par http:// ou https://")
                     type == SourceType.XTREAM && (server.isBlank() || user.isBlank() || pass.isBlank()) ->
-                        "Remplis le serveur, l'utilisateur et le mot de passe"
+                        tr("Remplis le serveur, l'utilisateur et le mot de passe")
                     else -> null
                 }
                 if (error == null) {
@@ -166,7 +167,7 @@ fun EditPlaylistScreen(vm: AppViewModel, existing: Playlist?) {
                     )
                 }
             }
-            if (vm.playlists.isNotEmpty()) PillButton("Annuler") { vm.back() }
+            if (vm.playlists.isNotEmpty()) PillButton(tr("Annuler")) { vm.back() }
         }
     }
     AutoFocus(firstFocus)

@@ -54,6 +54,10 @@ class Store(context: Context) {
         get() = prefs.getBoolean("starter_added", false)
         set(v) = prefs.edit().putBoolean("starter_added", v).apply()
 
+    var language: String?
+        get() = prefs.getString("lang", null)
+        set(v) = prefs.edit().putString("lang", v).apply()
+
     var autoplayLast: Boolean
         get() = prefs.getBoolean("autoplay_last", false)
         set(v) = prefs.edit().putBoolean("autoplay_last", v).apply()

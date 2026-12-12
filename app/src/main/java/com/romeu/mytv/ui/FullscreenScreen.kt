@@ -21,6 +21,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,7 +47,9 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.C as MediaC
 import coil.compose.AsyncImage
 import com.romeu.mytv.AppViewModel
+import com.romeu.mytv.player.CastManager
 import com.romeu.mytv.player.PlayerHolder
+import com.romeu.mytv.tr
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,7 +57,7 @@ import java.util.Locale
 
 private val hFmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
 
-private enum class FsMenu { SUBTITLES, AUDIO, FORMAT }
+private enum class FsMenu { SUBTITLES, AUDIO, FORMAT, CAST }
 
 @Composable
 fun FullscreenScreen(vm: AppViewModel) {
@@ -120,6 +123,20 @@ fun FullscreenScreen(vm: AppViewModel) {
         PlayerSurface(Modifier.fillMaxSize(), RESIZE_MODES[resizeIdx].first)
         PlayerOverlays(vpnBlocked, big = true)
 
+        CastManager.device?.let { dev ->
+            Column(
+                Modifier.align(Alignment.Center).background(C.bg.copy(alpha = 0.9f), RoundedCornerShape(14.dp)).padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("📺", fontSize = 40.sp)
+                Text(tr("Diffusé sur %s", dev), color = C.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                if (CastManager.error != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(tr("Lecture impossible sur l'écran : ce flux n'est pas compatible Chromecast"), color = C.danger, fontSize = 15.sp)
+                }
+            }
+        }
+
         toast?.let {
             Text(
                 it, color = C.text, fontSize = 20.sp,
@@ -164,11 +181,11 @@ fun FullscreenScreen(vm: AppViewModel) {
                 val next = vm.epg.firstOrNull { it.start >= (cur?.end ?: now) }
                 cur?.let {
                     Spacer(Modifier.height(6.dp))
-                    Text("Maintenant  ${hFmt.format(Date(it.start))}–${hFmt.format(Date(it.end))}  ${it.title}",
+                    Text(tr("Maintenant") + "  ${hFmt.format(Date(it.start))}–${hFmt.format(Date(it.end))}  ${it.title}",
                         color = C.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 next?.let {
-                    Text("Ensuite  ${hFmt.format(Date(it.start))}  ${it.title}",
+                    Text(tr("Ensuite") + "  ${hFmt.format(Date(it.start))}  ${it.title}",
                         color = C.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(14.dp))
@@ -176,17 +193,20 @@ fun FullscreenScreen(vm: AppViewModel) {
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    PillButton("◀ Précédente", focusRequester = controlsFocus) { activity++; vm.zap(-1) }
-                    PillButton("Suivante ▶") { activity++; vm.zap(1) }
-                    PillButton("Sous-titres") { menu = FsMenu.SUBTITLES }
-                    PillButton("Audio") { menu = FsMenu.AUDIO }
-                    PillButton("Format") { menu = FsMenu.FORMAT }
-                    PillButton(if (ch.key in vm.favorites) "Retirer des favoris" else "♥ Favori") {
+                    PillButton(tr("◀ Précédente"), focusRequester = controlsFocus) { activity++; vm.zap(-1) }
+                    PillButton(tr("Suivante ▶")) { activity++; vm.zap(1) }
+                    PillButton(tr("Sous-titres")) { menu = FsMenu.SUBTITLES }
+                    PillButton(tr("Audio")) { menu = FsMenu.AUDIO }
+                    PillButton(tr("Format")) { menu = FsMenu.FORMAT }
+                    PillButton(if (ch.key in vm.favorites) tr("Retirer des favoris") else tr("♥ Favori")) {
                         activity++
                         vm.toggleFavorite(ch)
-                        toast = if (ch.key in vm.favorites) "Ajoutée aux favoris" else "Retirée des favoris"
+                        toast = if (ch.key in vm.favorites) tr("Ajoutée aux favoris") else tr("Retirée des favoris")
                     }
-                    PillButton("Liste des chaînes") { vm.back() }
+                    if (CastManager.available) {
+                        PillButton("📺 " + tr("Diffuser")) { menu = FsMenu.CAST }
+                    }
+                    PillButton(tr("Liste des chaînes")) { vm.back() }
                 }
             }
         }
@@ -196,38 +216,60 @@ fun FullscreenScreen(vm: AppViewModel) {
         FsMenu.SUBTITLES -> {
             val tracks = remember { PlayerHolder.tracks(MediaC.TRACK_TYPE_TEXT) }
             val items = if (tracks.isEmpty()) {
-                listOf(MenuItem("Aucun sous-titre dans ce flux") {})
+                listOf(MenuItem(tr("Aucun sous-titre dans ce flux")) {})
             } else {
-                listOf(MenuItem((if (tracks.none { it.selected }) "✓ " else "") + "Désactivés") {
-                    PlayerHolder.disableSubtitles(); toast = "Sous-titres désactivés"
+                listOf(MenuItem((if (tracks.none { it.selected }) "✓ " else "") + tr("Désactivés")) {
+                    PlayerHolder.disableSubtitles(); toast = tr("Sous-titres désactivés")
                 }) + tracks.map { t ->
                     MenuItem((if (t.selected) "✓ " else "") + t.label) {
-                        PlayerHolder.selectTrack(MediaC.TRACK_TYPE_TEXT, t); toast = "Sous-titres : ${t.label}"
+                        PlayerHolder.selectTrack(MediaC.TRACK_TYPE_TEXT, t); toast = tr("Sous-titres") + " : ${t.label}"
                     }
                 }
             }
-            MenuDialog("Sous-titres", items) { menu = null; activity++ }
+            MenuDialog(tr("Sous-titres"), items) { menu = null; activity++ }
         }
         FsMenu.AUDIO -> {
             val tracks = remember { PlayerHolder.tracks(MediaC.TRACK_TYPE_AUDIO) }
             val items = if (tracks.size <= 1) {
-                listOf(MenuItem(if (tracks.isEmpty()) "Aucune piste audio détectée" else "Une seule langue : ${tracks[0].label}") {})
+                listOf(MenuItem(if (tracks.isEmpty()) tr("Aucune piste audio détectée") else tr("Une seule langue : %s", tracks[0].label)) {})
             } else {
                 tracks.map { t ->
                     MenuItem((if (t.selected) "✓ " else "") + t.label) {
-                        PlayerHolder.selectTrack(MediaC.TRACK_TYPE_AUDIO, t); toast = "Audio : ${t.label}"
+                        PlayerHolder.selectTrack(MediaC.TRACK_TYPE_AUDIO, t); toast = tr("Audio") + " : ${t.label}"
                     }
                 }
             }
-            MenuDialog("Langue audio", items) { menu = null; activity++ }
+            MenuDialog(tr("Langue audio"), items) { menu = null; activity++ }
         }
         FsMenu.FORMAT -> {
             MenuDialog(
-                "Format de l'image",
+                tr("Format de l'image"),
                 RESIZE_MODES.mapIndexed { i, (_, label) ->
-                    MenuItem((if (i == resizeIdx) "✓ " else "") + label) { resizeIdx = i; toast = label }
+                    MenuItem((if (i == resizeIdx) "✓ " else "") + tr(label)) { resizeIdx = i; toast = tr(label) }
                 },
             ) { menu = null; activity++ }
+        }
+        FsMenu.CAST -> {
+            DisposableEffect(Unit) {
+                CastManager.startScan()
+                onDispose { CastManager.stopScan() }
+            }
+            val connected = CastManager.device
+            val items = buildList {
+                if (connected != null) {
+                    add(MenuItem(tr("Arrêter la diffusion sur %s", connected)) {
+                        CastManager.stop()
+                        vm.replayCurrent()
+                    })
+                }
+                CastManager.routes.forEach { r ->
+                    add(MenuItem("📺 " + r.name) { vm.castCurrent(r) })
+                }
+                if (isEmpty()) add(MenuItem(tr("Recherche des appareils Chromecast…")) {})
+            }
+            MenuDialog(tr("Diffuser sur un écran") + "\n" + tr("Ton téléphone et la TV doivent être sur le même Wi-Fi"), items) {
+                menu = null; activity++
+            }
         }
         null -> Unit
     }
