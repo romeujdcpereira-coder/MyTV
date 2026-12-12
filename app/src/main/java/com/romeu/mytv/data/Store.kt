@@ -13,6 +13,8 @@ enum class RefreshMode(val label: String) {
 enum class SortMode(val label: String) {
     PROVIDER("Ordre du fournisseur"),
     ALPHA("De A à Z"),
+    NUMBER("Par numéro"),
+    CUSTOM("Mon ordre"),
 }
 
 /** Small key-value storage for playlists, favourites, hidden items and settings. */
@@ -39,6 +41,37 @@ class Store(context: Context) {
     fun setFavorites(pid: String, v: Set<String>) = putSet("fav_$pid", v)
     fun setHiddenChannels(pid: String, v: Set<String>) = putSet("hidech_$pid", v)
     fun setHiddenGroups(pid: String, v: Set<String>) = putSet("hidegr_$pid", v)
+
+    /** Favourites in the user's own order. */
+    fun favoriteOrder(pid: String): List<String> {
+        prefs.getString("favorder_$pid", null)?.let { json ->
+            val type = object : TypeToken<List<String>>() {}.type
+            return try { gson.fromJson<List<String>>(json, type) ?: emptyList() } catch (e: Exception) { emptyList() }
+        }
+        return favorites(pid).toList() // older versions stored an unordered set
+    }
+    fun setFavoriteOrder(pid: String, v: List<String>) {
+        prefs.edit().putString("favorder_$pid", gson.toJson(v)).apply()
+        setFavorites(pid, v.toSet())
+    }
+
+    /** Categories in the user's own order (empty = provider order). */
+    fun groupOrder(pid: String): List<String> {
+        val json = prefs.getString("grouporder_$pid", null) ?: return emptyList()
+        val type = object : TypeToken<List<String>>() {}.type
+        return try { gson.fromJson<List<String>>(json, type) ?: emptyList() } catch (e: Exception) { emptyList() }
+    }
+    fun setGroupOrder(pid: String, v: List<String>) = prefs.edit().putString("grouporder_$pid", gson.toJson(v)).apply()
+
+    fun vodFavorites(pid: String): Set<String> = set("favvod_$pid")
+    fun setVodFavorites(pid: String, v: Set<String>) = putSet("favvod_$pid", v)
+
+    /** Where a film or episode was stopped, to resume it. */
+    fun position(key: String): Long = prefs.getLong("pos_$key", 0L)
+    fun duration(key: String): Long = prefs.getLong("dur_$key", 0L)
+    fun setPosition(key: String, pos: Long, dur: Long) {
+        prefs.edit().putLong("pos_$key", pos).putLong("dur_$key", dur).apply()
+    }
 
     fun lastChannel(pid: String): String? = prefs.getString("last_$pid", null)
     fun setLastChannel(pid: String, key: String) = prefs.edit().putString("last_$pid", key).apply()

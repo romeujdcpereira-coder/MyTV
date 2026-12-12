@@ -96,8 +96,8 @@ fun HomeScreen(vm: AppViewModel) {
             Spacer(Modifier.height(if (compact) 14.dp else 32.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 28.dp)) {
                 Tile("📺", tr("Direct"), null, content != null, tileW, tileH, compact, liveFocus) { vm.push(Screen.Live) }
-                Tile("🎬", tr("Films"), tr("Bientôt"), false, tileW, tileH, compact) {}
-                Tile("🎞️", tr("Séries"), tr("Bientôt"), false, tileW, tileH, compact) {}
+                Tile("🎬", tr("Films"), null, vm.current != null, tileW, tileH, compact) { vm.push(Screen.VodBrowse(series = false)) }
+                Tile("🎞️", tr("Séries"), null, vm.current != null, tileW, tileH, compact) { vm.push(Screen.VodBrowse(series = true)) }
             }
             if (vm.loading && content == null) {
                 Spacer(Modifier.height(16.dp))

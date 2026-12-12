@@ -21,6 +21,11 @@ import com.romeu.mytv.ui.HomeScreen
 import com.romeu.mytv.ui.LiveScreen
 import com.romeu.mytv.ui.PlaylistsScreen
 import com.romeu.mytv.ui.SettingsScreen
+import com.romeu.mytv.ui.ManageGroupsScreen
+import com.romeu.mytv.ui.MovieDetailScreen
+import com.romeu.mytv.ui.SeriesDetailScreen
+import com.romeu.mytv.ui.VodBrowseScreen
+import com.romeu.mytv.ui.VodPlayerScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -43,6 +48,11 @@ class MainActivity : ComponentActivity() {
                             Screen.Live -> LiveScreen(vm)
                             Screen.Fullscreen -> FullscreenScreen(vm)
                             Screen.Settings -> SettingsScreen(vm)
+                            Screen.ManageGroups -> ManageGroupsScreen(vm)
+                            is Screen.VodBrowse -> VodBrowseScreen(vm, s.series)
+                            is Screen.MovieDetail -> MovieDetailScreen(vm, s.item)
+                            is Screen.SeriesDetail -> SeriesDetailScreen(vm, s.item)
+                            is Screen.VodPlayer -> VodPlayerScreen(vm, s)
                         }
                     }
                 }
@@ -52,11 +62,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        (vm.screen as? Screen.VodPlayer)?.let { s ->
+            val p = PlayerHolder.get(this)
+            if (p.duration > 0) vm.savePosition(s.key, p.currentPosition, p.duration)
+        }
         PlayerHolder.stop()
     }
 
     override fun onStart() {
         super.onStart()
-        if (vm.onPlayerScreen) vm.replayCurrent()
+        (vm.screen as? Screen.VodPlayer)?.let { s -> PlayerHolder.playAt(this, s.url, vm.position(s.key)) }
+        if (vm.screen == Screen.Live || vm.screen == Screen.Fullscreen) vm.replayCurrent()
     }
 }

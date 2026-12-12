@@ -27,6 +27,68 @@ class Repository(private val context: Context) {
     private val refreshedThisSession = HashSet<String>()
 
     private fun cacheFile(pid: String) = File(context.filesDir, "cache_$pid.json")
+    private fun vodCacheFile(pid: String) = File(context.filesDir, "cachevod_$pid.json")
+    private val vodRefreshed = HashSet<String>()
+
+    fun readVodCache(pid: String): VodContent? = try {
+        val f = vodCacheFile(pid)
+        if (f.exists()) f.reader().use { gson.fromJson(it, VodContent::class.java) } else null
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun writeVodCache(pid: String, c: VodContent) {
+        try {
+            vodCacheFile(pid).writer().use { gson.toJson(c, it) }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Films and series: from the cache when fresh, else from the provider (Xtream) or the M3U. */
+    suspend fun loadVod(p: Playlist, force: Boolean): VodContent = withContext(Dispatchers.IO) {
+        val cached = readVodCache(p.id)
+        val stale = when (store.refreshMode) {
+            RefreshMode.ON_START -> p.id !in vodRefreshed
+            RefreshMode.DAILY -> cached == null || System.currentTimeMillis() - cached.fetchedAt > 24 * 3600 * 1000L
+            RefreshMode.MANUAL -> false
+        }
+        if (!force && cached != null && !stale) return@withContext cached
+        try {
+            val fresh = when (p.type) {
+                SourceType.XTREAM -> xtream.vod(p)
+                SourceType.M3U -> fetchM3u(p).vod
+            }
+            writeVodCache(p.id, fresh)
+            vodRefreshed += p.id
+            fresh
+        } catch (e: Exception) {
+            cached ?: throw IllegalStateException(friendly(e), e)
+        }
+    }
+
+    suspend fun movieDetails(p: Playlist, item: VodItem): VodDetails = withContext(Dispatchers.IO) {
+        val id = item.streamId
+        if (p.type != SourceType.XTREAM || id == null) return@withContext VodDetails()
+        try { xtream.vodInfo(p, id) } catch (e: Exception) { VodDetails() }
+    }
+
+    suspend fun seriesDetails(p: Playlist, s: SeriesItem): SeriesDetails = withContext(Dispatchers.IO) {
+        val id = s.seriesId
+        if (p.type == SourceType.XTREAM && id != null) {
+            try { xtream.seriesInfo(p, id) } catch (e: Exception) { throw IllegalStateException(friendly(e), e) }
+        } else {
+            SeriesDetails(VodDetails(plot = s.plot), readVodCache(p.id)?.m3uEpisodes?.get(s.key) ?: emptyList())
+        }
+    }
+
+    private fun fetchM3u(p: Playlist): ParsedM3u {
+        val req = Request.Builder().url(p.url.trim()).build()
+        return http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IllegalStateException("Le serveur a répondu ${resp.code}")
+            val body = resp.body ?: throw IllegalStateException("Liste vide")
+            M3uParser.parseAll(body.charStream())
+        }
+    }
 
     fun readCache(pid: String): LiveContent? = try {
         val f = cacheFile(pid)
@@ -44,6 +106,7 @@ class Repository(private val context: Context) {
 
     fun deleteCache(pid: String) {
         cacheFile(pid).delete()
+        vodCacheFile(pid).delete()
     }
 
     /**
@@ -106,13 +169,14 @@ class Repository(private val context: Context) {
             LiveContent(channels, groups, account, System.currentTimeMillis())
         }
         SourceType.M3U -> {
-            val req = Request.Builder().url(p.url.trim()).build()
-            val channels = http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("Le serveur a répondu ${resp.code}")
-                val body = resp.body ?: throw IllegalStateException("Liste vide")
-                M3uParser.parse(body.charStream())
+            val parsed = fetchM3u(p)
+            // The same download also gives the films and series: keep them for the Films/Séries screens.
+            writeVodCache(p.id, parsed.vod)
+            vodRefreshed += p.id
+            val channels = parsed.live
+            if (channels.isEmpty() && parsed.vod.movies.isEmpty() && parsed.vod.series.isEmpty()) {
+                throw IllegalStateException("Aucune chaîne trouvée dans cette liste")
             }
-            if (channels.isEmpty()) throw IllegalStateException("Aucune chaîne trouvée dans cette liste")
             val groups = LinkedHashSet<String>()
             channels.forEach { groups += it.group }
             LiveContent(channels, groups.toList(), null, System.currentTimeMillis())

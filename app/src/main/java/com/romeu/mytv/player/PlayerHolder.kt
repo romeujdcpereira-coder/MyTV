@@ -96,6 +96,17 @@ object PlayerHolder {
         p.playWhenReady = true
     }
 
+    /** Starts a film/episode, optionally from a saved position. */
+    fun playAt(context: Context, url: String, positionMs: Long) {
+        val p = get(context)
+        currentUrl = url
+        triedHls = false
+        error = null
+        p.setMediaItem(item(url, forceHls = false), positionMs.coerceAtLeast(0))
+        p.prepare()
+        p.playWhenReady = true
+    }
+
     fun pause() {
         player?.playWhenReady = false
     }

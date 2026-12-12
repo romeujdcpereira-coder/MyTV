@@ -135,15 +135,18 @@ fun PillButton(
     label: String,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
+    small: Boolean = false,
+    selected: Boolean = false,
     onClick: () -> Unit,
 ) {
-    FocusBox(modifier = modifier, focusRequester = focusRequester, onClick = onClick) { f ->
+    FocusBox(modifier = modifier, focusRequester = focusRequester, selected = selected, onClick = onClick) { f ->
         Text(
             label,
             color = if (f) C.accentDark else C.text,
-            fontSize = 18.sp,
+            fontSize = if (small) 14.sp else 18.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = if (small) 12.dp else 22.dp, vertical = if (small) 8.dp else 12.dp),
         )
     }
 }

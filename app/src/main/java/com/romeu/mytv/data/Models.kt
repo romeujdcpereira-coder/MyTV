@@ -43,3 +43,64 @@ data class EpgEntry(
     val start: Long,
     val end: Long,
 )
+
+// ---------- Films & séries ----------
+
+data class VodItem(
+    val key: String,
+    val name: String,
+    val poster: String?,
+    val group: String,
+    val url: String,
+    val streamId: Int? = null,
+    val rating: String? = null,
+    val added: Long = 0,
+)
+
+data class SeriesItem(
+    val key: String,
+    val name: String,
+    val poster: String?,
+    val group: String,
+    val seriesId: Int? = null,
+    val plot: String? = null,
+    val rating: String? = null,
+    val year: String? = null,
+)
+
+data class Episode(
+    val key: String,
+    val title: String,
+    val season: Int,
+    val number: Int,
+    val url: String,
+    val plot: String? = null,
+    val image: String? = null,
+    val duration: String? = null,
+)
+
+data class VodContent(
+    val movies: List<VodItem>,
+    val movieGroups: List<String>,
+    val series: List<SeriesItem>,
+    val seriesGroups: List<String>,
+    /** M3U lists carry their episodes directly; Xtream episodes are fetched per series. */
+    val m3uEpisodes: Map<String, List<Episode>> = emptyMap(),
+    val fetchedAt: Long = System.currentTimeMillis(),
+)
+
+data class VodDetails(
+    val plot: String? = null,
+    val genre: String? = null,
+    val cast: String? = null,
+    val director: String? = null,
+    val duration: String? = null,
+    val rating: String? = null,
+    val year: String? = null,
+    val backdrop: String? = null,
+)
+
+data class SeriesDetails(
+    val info: VodDetails,
+    val episodes: List<Episode>,
+)

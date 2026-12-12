@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -52,13 +54,15 @@ private val hourFmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
 
 @Composable
 fun LiveScreen(vm: AppViewModel) {
-    val groups = remember(vm.content, vm.hiddenGroups, vm.showHidden, vm.groupSort) { vm.visibleGroups() }
+    val groups = remember(vm.content, vm.hiddenGroups, vm.showHidden, vm.groupSort, vm.groupOrder) { vm.visibleGroups() }
     val counts = remember(groups, vm.favorites, vm.hiddenChannels, vm.channelSort) {
         groups.associateWith { vm.groupCount(it) }
     }
+    var searching by remember { mutableStateOf(false) }
     val channels = remember(
-        vm.selectedGroup, vm.content, vm.favorites, vm.hiddenChannels, vm.hiddenGroups, vm.showHidden, vm.channelSort,
-    ) { vm.channelsFor(vm.selectedGroup) }
+        vm.selectedGroup, vm.content, vm.favoriteOrder, vm.hiddenChannels, vm.hiddenGroups, vm.showHidden, vm.channelSort,
+        vm.search, searching,
+    ) { if (searching && vm.search.isNotBlank()) vm.searchChannels(vm.search) else vm.channelsFor(vm.selectedGroup) }
 
     val groupState = rememberLazyListState()
     val chState = rememberLazyListState()
@@ -96,7 +100,11 @@ fun LiveScreen(vm: AppViewModel) {
     Row(Modifier.fillMaxSize().background(C.bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         // ---- categories ----
         Column(Modifier.weight(0.27f).fillMaxHeight()) {
-            Header(tr("Catégories"))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Header(tr("Catégories"), Modifier.weight(1f))
+                PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups) }
+            }
+            Spacer(Modifier.height(6.dp))
             LazyColumn(state = groupState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                 itemsIndexed(groups, key = { _, g -> g }) { _, g ->
                     val isHidden = g in vm.hiddenGroups
@@ -144,7 +152,33 @@ fun LiveScreen(vm: AppViewModel) {
 
         // ---- channels ----
         Column(Modifier.weight(0.35f).fillMaxHeight()) {
-            Header("${vm.groupLabel(vm.selectedGroup)} · ${channels.size}")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Header(
+                    if (searching && vm.search.isNotBlank()) tr("Recherche") + " · ${channels.size}"
+                    else "${vm.groupLabel(vm.selectedGroup)} · ${channels.size}",
+                    Modifier.weight(1f),
+                )
+                PillButton("🔍", small = true, selected = searching) {
+                    searching = !searching
+                    if (!searching) vm.search = ""
+                }
+                PillButton("⇅ " + tr(vm.channelSort.label), small = true) { vm.cycleChannelSort() }
+            }
+            if (searching) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = vm.search,
+                    onValueChange = { vm.search = it },
+                    placeholder = { Text(tr("Nom de la chaîne…")) },
+                    singleLine = true,
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = C.text, unfocusedTextColor = C.text,
+                        focusedBorderColor = C.accent, unfocusedBorderColor = C.panel2, cursorColor = C.accent,
+                        focusedPlaceholderColor = C.muted, unfocusedPlaceholderColor = C.muted,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
             if (channels.isEmpty()) {
                 Text(
                     if (vm.selectedGroup == GROUP_FAVORITES) tr("Aucun favori.\nAppui long sur une chaîne pour l'ajouter.")
@@ -166,7 +200,7 @@ fun LiveScreen(vm: AppViewModel) {
                         },
                         onLongClick = { channelMenu = ch },
                         onClick = { if (isCurrent) vm.push(Screen.Fullscreen) else vm.play(ch) },
-                    ) { f -> ChannelRow(ch, f, ch.key in vm.favorites) }
+                    ) { f -> ChannelRow(ch, f, ch.key in vm.favorites, onMore = { channelMenu = ch }) }
                 }
             }
             Text(tr("OK : aperçu, puis OK pour le plein écran · Appui long : options"), color = C.muted, fontSize = 13.sp,
@@ -176,6 +210,7 @@ fun LiveScreen(vm: AppViewModel) {
         // ---- preview ----
         Column(Modifier.weight(0.38f).fillMaxHeight()) {
             Header(vm.current?.name ?: "")
+            Spacer(Modifier.height(10.dp))
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black),
             ) {
@@ -213,20 +248,23 @@ fun LiveScreen(vm: AppViewModel) {
                 MenuItem(if (fav) tr("Retirer des favoris") else tr("Ajouter aux favoris")) { vm.toggleFavorite(ch) },
                 MenuItem(if (hidden) tr("Afficher la chaîne") else tr("Masquer la chaîne")) { vm.toggleHiddenChannel(ch) },
                 MenuItem(tr("Regarder en plein écran")) { vm.play(ch); vm.push(Screen.Fullscreen) },
-            ),
+            ) + if (fav && vm.selectedGroup == GROUP_FAVORITES && !searching) listOf(
+                MenuItem("▲ " + tr("Monter dans les favoris")) { vm.moveFavorite(ch, -1) },
+                MenuItem("▼ " + tr("Descendre dans les favoris")) { vm.moveFavorite(ch, 1) },
+            ) else emptyList(),
             onDismiss = { channelMenu = null },
         )
     }
 }
 
 @Composable
-private fun Header(text: String) {
+private fun Header(text: String, modifier: Modifier = Modifier) {
     Text(text, color = C.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(bottom = 10.dp, start = 4.dp))
+        modifier = modifier.padding(start = 4.dp))
 }
 
 @Composable
-fun ChannelRow(ch: Channel, focused: Boolean, fav: Boolean) {
+fun ChannelRow(ch: Channel, focused: Boolean, fav: Boolean, onMore: (() -> Unit)? = null) {
     Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             ch.number.toString(), color = if (focused) C.accentDark else C.muted, fontSize = 14.sp,
@@ -246,6 +284,15 @@ fun ChannelRow(ch: Channel, focused: Boolean, fav: Boolean) {
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         if (fav) Text("♥", color = if (focused) C.accentDark else C.accent, fontSize = 16.sp)
+        if (onMore != null) {
+            // Touch shortcut to the options (the remote uses a long press on OK).
+            Text(
+                "⋮", color = if (focused) C.accentDark else C.muted, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .pointerInput(Unit) { detectTapGestures(onTap = { onMore() }) }
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
+            )
+        }
     }
 }
 

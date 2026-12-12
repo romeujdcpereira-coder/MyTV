@@ -28,6 +28,19 @@ sealed interface Screen {
     data object Live : Screen
     data object Fullscreen : Screen
     data object Settings : Screen
+    data object ManageGroups : Screen
+    data class VodBrowse(val series: Boolean) : Screen
+    data class MovieDetail(val item: com.romeu.mytv.data.VodItem) : Screen
+    data class SeriesDetail(val item: com.romeu.mytv.data.SeriesItem) : Screen
+    /** startAt: -1 = ask whether to resume, otherwise start at that position (ms). */
+    data class VodPlayer(
+        val title: String,
+        val url: String,
+        val key: String,
+        val next: List<com.romeu.mytv.data.Episode> = emptyList(),
+        val startAt: Long = -1,
+        val seriesName: String? = null,
+    ) : Screen
 }
 
 sealed interface UpdateState {
@@ -62,6 +75,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var favorites by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var favoriteOrder by mutableStateOf<List<String>>(emptyList())
+        private set
+    var groupOrder by mutableStateOf<List<String>>(emptyList())
+        private set
+    var search by mutableStateOf("")
+
+    // films & series
+    var vod by mutableStateOf<com.romeu.mytv.data.VodContent?>(null)
+        private set
+    var vodLoading by mutableStateOf(false)
+        private set
+    var vodError by mutableStateOf<String?>(null)
+        private set
+    var vodFavorites by mutableStateOf<Set<String>>(emptySet())
         private set
     var hiddenChannels by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -145,7 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun back(): Boolean {
         if (backStack.size <= 1) return false
         val leaving = backStack.removeAt(backStack.lastIndex)
-        if (leaving == Screen.Live) PlayerHolder.stop()
+        if (leaving == Screen.Live || leaving is Screen.VodPlayer) PlayerHolder.stop()
         return true
     }
 
@@ -191,11 +219,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             PlayerHolder.stop()
             currentChannel = null
             content = null
+            vod = null
+            vodError = null
             selectedGroup = GROUP_ALL
         }
         current = p
         store.currentPlaylistId = p.id
-        favorites = store.favorites(p.id)
+        favoriteOrder = store.favoriteOrder(p.id)
+        favorites = favoriteOrder.toSet()
+        groupOrder = store.groupOrder(p.id)
+        vodFavorites = store.vodFavorites(p.id)
+        search = ""
         hiddenChannels = store.hiddenChannels(p.id)
         hiddenGroups = store.hiddenGroups(p.id)
         if (navigate) goHome()
@@ -242,11 +276,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- lists ----------
-    fun visibleGroups(): List<String> {
+    /** All categories in the chosen order, hidden ones included (for the management screen). */
+    fun orderedGroups(): List<String> {
         val c = content ?: return emptyList()
-        var g = c.groups.filter { showHidden || it !in hiddenGroups }
-        if (groupSort == SortMode.ALPHA) g = g.sortedBy { it.lowercase() }
-        return listOf(GROUP_FAVORITES, GROUP_ALL) + g
+        return when (groupSort) {
+            SortMode.ALPHA -> c.groups.sortedBy { it.lowercase() }
+            SortMode.CUSTOM -> {
+                val pos = groupOrder.withIndex().associate { it.value to it.index }
+                c.groups.sortedBy { pos[it] ?: (10_000 + c.groups.indexOf(it)) }
+            }
+            else -> c.groups
+        }
+    }
+
+    fun visibleGroups(): List<String> =
+        listOf(GROUP_FAVORITES, GROUP_ALL) + orderedGroups().filter { showHidden || it !in hiddenGroups }
+
+    fun moveGroup(g: String, delta: Int) {
+        val p = current ?: return
+        val list = orderedGroups().toMutableList()
+        val i = list.indexOf(g)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= list.size) return
+        list.removeAt(i)
+        list.add(j, g)
+        groupOrder = list
+        store.setGroupOrder(p.id, list)
+        groupSort = SortMode.CUSTOM
+        store.groupSort = SortMode.CUSTOM
+    }
+
+    fun setGroupSort(m: SortMode) {
+        groupSort = m
+        store.groupSort = m
+    }
+
+    fun setChannelSort(m: SortMode) {
+        channelSort = m
+        store.channelSort = m
+    }
+
+    fun setAllGroupsHidden(hidden: Boolean) {
+        val p = current ?: return
+        hiddenGroups = if (hidden) (content?.groups?.toSet() ?: emptySet()) else emptySet()
+        store.setHiddenGroups(p.id, hiddenGroups)
+        if (hidden) selectedGroup = GROUP_FAVORITES
+    }
+
+    /** Channels whose name contains the search text, across the whole list. */
+    fun searchChannels(q: String): List<Channel> {
+        val c = content ?: return emptyList()
+        val needle = q.trim().lowercase()
+        if (needle.isEmpty()) return emptyList()
+        return c.channels.filter { it.name.lowercase().contains(needle) }.take(300)
     }
 
     fun groupLabel(g: String): String = when (g) {
@@ -260,19 +342,89 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun channelsFor(g: String): List<Channel> {
         val c = content ?: return emptyList()
         var list = when (g) {
-            GROUP_FAVORITES -> c.channels.filter { it.key in favorites }
+            GROUP_FAVORITES -> {
+                val byKey = c.channels.associateBy { it.key }
+                favoriteOrder.mapNotNull { byKey[it] }
+            }
             GROUP_ALL -> c.channels.filter { showHidden || it.group !in hiddenGroups }
             else -> byGroup[g] ?: emptyList()
         }
         if (!showHidden) list = list.filter { it.key !in hiddenChannels }
-        if (channelSort == SortMode.ALPHA) list = list.sortedBy { it.name.lowercase() }
+        if (g != GROUP_FAVORITES) {
+            when (channelSort) {
+                SortMode.ALPHA -> list = list.sortedBy { it.name.lowercase() }
+                SortMode.NUMBER -> list = list.sortedBy { it.number }
+                else -> Unit
+            }
+        }
         return list
     }
 
     fun toggleFavorite(ch: Channel) {
         val p = current ?: return
-        favorites = if (ch.key in favorites) favorites - ch.key else favorites + ch.key
-        store.setFavorites(p.id, favorites)
+        favoriteOrder = if (ch.key in favorites) favoriteOrder - ch.key else favoriteOrder + ch.key
+        favorites = favoriteOrder.toSet()
+        store.setFavoriteOrder(p.id, favoriteOrder)
+    }
+
+    /** Moves a channel inside the Favourites list (-1 up, +1 down). */
+    fun moveFavorite(ch: Channel, delta: Int) {
+        val p = current ?: return
+        val list = favoriteOrder.toMutableList()
+        val i = list.indexOf(ch.key)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= list.size) return
+        list.removeAt(i)
+        list.add(j, ch.key)
+        favoriteOrder = list
+        store.setFavoriteOrder(p.id, list)
+    }
+
+    // ---------- films & series ----------
+    fun loadVod(force: Boolean) {
+        val p = current ?: return
+        if (vodLoading) return
+        if (vod != null && !force) return
+        vodLoading = true
+        vodError = null
+        viewModelScope.launch {
+            try {
+                vod = repo.loadVod(p, force)
+            } catch (e: Exception) {
+                vodError = e.message ?: "?"
+            } finally {
+                vodLoading = false
+            }
+        }
+    }
+
+    fun toggleVodFavorite(key: String) {
+        val p = current ?: return
+        vodFavorites = if (key in vodFavorites) vodFavorites - key else vodFavorites + key
+        store.setVodFavorites(p.id, vodFavorites)
+    }
+
+    suspend fun movieDetails(item: com.romeu.mytv.data.VodItem) = current?.let { repo.movieDetails(it, item) }
+    suspend fun seriesDetails(item: com.romeu.mytv.data.SeriesItem) = current?.let { repo.seriesDetails(it, item) }
+
+    fun position(key: String) = store.position(key)
+    fun duration(key: String) = store.duration(key)
+    fun savePosition(key: String, pos: Long, dur: Long) {
+        // Nearly finished counts as watched: start from the beginning next time.
+        val p = if (dur > 0 && pos > dur - 60_000) 0L else pos
+        store.setPosition(key, p, dur)
+    }
+
+    fun playVod(
+        title: String,
+        url: String,
+        key: String,
+        next: List<com.romeu.mytv.data.Episode> = emptyList(),
+        startAt: Long = -1,
+        seriesName: String? = null,
+    ) {
+        PlayerHolder.stop()
+        push(Screen.VodPlayer(title, url, key, next, startAt, seriesName))
     }
 
     fun toggleHiddenChannel(ch: Channel) {
@@ -388,11 +540,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.refreshMode = refreshMode
     }
     fun cycleGroupSort() {
-        groupSort = if (groupSort == SortMode.PROVIDER) SortMode.ALPHA else SortMode.PROVIDER
-        store.groupSort = groupSort
+        val order = listOf(SortMode.PROVIDER, SortMode.ALPHA, SortMode.CUSTOM)
+        setGroupSort(order[(order.indexOf(groupSort) + 1) % order.size])
     }
     fun cycleChannelSort() {
-        channelSort = if (channelSort == SortMode.PROVIDER) SortMode.ALPHA else SortMode.PROVIDER
-        store.channelSort = channelSort
+        val order = listOf(SortMode.PROVIDER, SortMode.NUMBER, SortMode.ALPHA)
+        setChannelSort(order[(order.indexOf(channelSort).coerceAtLeast(0) + 1) % order.size])
     }
 }

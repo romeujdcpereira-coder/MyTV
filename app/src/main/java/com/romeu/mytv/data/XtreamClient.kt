@@ -75,6 +75,135 @@ class XtreamClient(private val http: OkHttpClient) {
         return channels to groups
     }
 
+    fun vod(p: Playlist): VodContent {
+        val base = base(p)
+        val user = enc(p.username)
+        val pass = enc(p.password)
+
+        val movieCats = categories(p, "get_vod_categories")
+        val movies = api(p, "get_vod_streams").asJsonArrayOrEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o.str("stream_id")?.toIntOrNull() ?: return@mapNotNull null
+            val ext = o.str("container_extension")?.ifBlank { null } ?: "mp4"
+            VodItem(
+                key = "xm:$id",
+                name = o.str("name") ?: "Film $id",
+                poster = o.str("stream_icon")?.takeIf { it.isNotBlank() },
+                group = movieCats[o.str("category_id")] ?: M3uParser.NO_GROUP,
+                url = "$base/movie/$user/$pass/$id.$ext",
+                streamId = id,
+                rating = o.str("rating")?.takeIf { it.isNotBlank() && it != "0" },
+                added = o.str("added")?.toLongOrNull() ?: 0,
+            )
+        }
+
+        val seriesCats = categories(p, "get_series_categories")
+        val series = api(p, "get_series").asJsonArrayOrEmpty().mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o.str("series_id")?.toIntOrNull() ?: return@mapNotNull null
+            SeriesItem(
+                key = "xs:$id",
+                name = o.str("name") ?: "Série $id",
+                poster = o.str("cover")?.takeIf { it.isNotBlank() },
+                group = seriesCats[o.str("category_id")] ?: M3uParser.NO_GROUP,
+                seriesId = id,
+                plot = o.str("plot")?.takeIf { it.isNotBlank() },
+                rating = o.str("rating")?.takeIf { it.isNotBlank() && it != "0" },
+                year = (o.str("releaseDate") ?: o.str("release_date"))?.take(4)?.takeIf { it.isNotBlank() },
+            )
+        }
+
+        fun order(cats: Map<String, String>, used: List<String>): List<String> {
+            val set = used.toHashSet()
+            val out = cats.values.filter { it in set }.toMutableList()
+            if (M3uParser.NO_GROUP in set) out += M3uParser.NO_GROUP
+            return out
+        }
+        return VodContent(
+            movies = movies,
+            movieGroups = order(movieCats, movies.map { it.group }),
+            series = series,
+            seriesGroups = order(seriesCats, series.map { it.group }),
+        )
+    }
+
+    private fun categories(p: Playlist, action: String): Map<String, String> {
+        val cats = LinkedHashMap<String, String>()
+        api(p, action).asJsonArrayOrEmpty().forEach { e ->
+            val o = e as? JsonObject ?: return@forEach
+            val id = o.str("category_id") ?: return@forEach
+            cats[id] = o.str("category_name") ?: "Catégorie $id"
+        }
+        return cats
+    }
+
+    fun vodInfo(p: Playlist, vodId: Int): VodDetails {
+        val root = api(p, "get_vod_info", "&vod_id=$vodId") as? JsonObject ?: return VodDetails()
+        val info = root.get("info")?.takeIf { it.isJsonObject }?.asJsonObject ?: return VodDetails()
+        return details(info)
+    }
+
+    fun seriesInfo(p: Playlist, seriesId: Int): SeriesDetails {
+        val root = api(p, "get_series_info", "&series_id=$seriesId") as? JsonObject
+            ?: return SeriesDetails(VodDetails(), emptyList())
+        val info = root.get("info")?.takeIf { it.isJsonObject }?.asJsonObject
+        val base = base(p)
+        val user = enc(p.username)
+        val pass = enc(p.password)
+        val eps = ArrayList<Episode>()
+        val epRoot = root.get("episodes")
+        // "episodes" is usually {"1":[...],"2":[...]} but some servers send a plain array.
+        val groups: List<Pair<String, JsonElement>> = when {
+            epRoot == null || epRoot.isJsonNull -> emptyList()
+            epRoot.isJsonObject -> epRoot.asJsonObject.entrySet().map { it.key to it.value }
+            epRoot.isJsonArray -> epRoot.asJsonArray.mapIndexed { i, el -> (i + 1).toString() to el }
+            else -> emptyList()
+        }
+        for ((seasonKey, arr) in groups) {
+            arr.asJsonArrayOrEmpty().forEach { e ->
+                val o = e as? JsonObject ?: return@forEach
+                val id = o.str("id") ?: return@forEach
+                val ext = o.str("container_extension")?.ifBlank { null } ?: "mp4"
+                val epInfo = o.get("info")?.takeIf { it.isJsonObject }?.asJsonObject
+                val season = o.str("season")?.toIntOrNull() ?: seasonKey.toIntOrNull() ?: 1
+                eps += Episode(
+                    key = "xe:$id",
+                    title = o.str("title") ?: "Épisode",
+                    season = season,
+                    number = o.str("episode_num")?.toIntOrNull() ?: (eps.count { it.season == season } + 1),
+                    url = "$base/series/$user/$pass/$id.$ext",
+                    plot = epInfo?.str("plot")?.takeIf { it.isNotBlank() },
+                    image = epInfo?.str("movie_image")?.takeIf { it.isNotBlank() },
+                    duration = epInfo?.str("duration")?.takeIf { it.isNotBlank() },
+                )
+            }
+        }
+        return SeriesDetails(
+            info = info?.let { details(it) } ?: VodDetails(),
+            episodes = eps.sortedWith(compareBy({ it.season }, { it.number })),
+        )
+    }
+
+    private fun details(o: JsonObject): VodDetails {
+        val backdrop = o.get("backdrop_path")?.let { b ->
+            when {
+                b.isJsonArray -> b.asJsonArray.firstOrNull()?.takeIf { it.isJsonPrimitive }?.asString
+                b.isJsonPrimitive -> b.asString
+                else -> null
+            }
+        }?.takeIf { it.isNotBlank() }
+        return VodDetails(
+            plot = (o.str("plot") ?: o.str("description"))?.takeIf { it.isNotBlank() },
+            genre = o.str("genre")?.takeIf { it.isNotBlank() },
+            cast = (o.str("cast") ?: o.str("actors"))?.takeIf { it.isNotBlank() },
+            director = o.str("director")?.takeIf { it.isNotBlank() },
+            duration = o.str("duration")?.takeIf { it.isNotBlank() },
+            rating = o.str("rating")?.takeIf { it.isNotBlank() && it != "0" },
+            year = (o.str("releasedate") ?: o.str("releaseDate") ?: o.str("release_date"))?.take(4)?.takeIf { it.isNotBlank() },
+            backdrop = backdrop ?: o.str("movie_image")?.takeIf { it.isNotBlank() } ?: o.str("cover")?.takeIf { it.isNotBlank() },
+        )
+    }
+
     fun shortEpg(p: Playlist, streamId: Int): List<EpgEntry> {
         val root = api(p, "get_short_epg", "&stream_id=$streamId&limit=4") as? JsonObject ?: return emptyList()
         return root.get("epg_listings").asJsonArrayOrEmpty().mapNotNull { e ->
