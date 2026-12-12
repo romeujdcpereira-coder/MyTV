@@ -1,8 +1,11 @@
 package com.romeu.mytv.ui
 
 import android.view.KeyEvent as AndroidKeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,13 +36,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.C as MediaC
 import coil.compose.AsyncImage
 import com.romeu.mytv.AppViewModel
+import com.romeu.mytv.player.PlayerHolder
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -45,19 +54,34 @@ import java.util.Locale
 
 private val hFmt = SimpleDateFormat("HH:mm", Locale.FRANCE)
 
+private enum class FsMenu { SUBTITLES, AUDIO, FORMAT }
+
 @Composable
 fun FullscreenScreen(vm: AppViewModel) {
-    val focus = remember { FocusRequester() }
-    var showInfo by remember { mutableStateOf(true) }
-    var infoTick by remember { mutableIntStateOf(0) }
+    val surfaceFocus = remember { FocusRequester() }
+    val controlsFocus = remember { FocusRequester() }
+    var controls by remember { mutableStateOf(true) }
+    var activity by remember { mutableIntStateOf(0) } // bumps on every interaction, restarts the auto-hide timer
     var resizeIdx by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf<FsMenu?>(null) }
     val vpnBlocked = vpnGuard(vm)
 
-    LaunchedEffect(vm.currentChannel?.key, infoTick) {
-        showInfo = true
-        delay(5000)
-        showInfo = false
+    fun showControls() {
+        controls = true
+        activity++
+    }
+
+    // Controls hide themselves after a while (not while a menu is open).
+    LaunchedEffect(controls, activity, menu, vm.currentChannel?.key) {
+        if (controls && menu == null) {
+            delay(7000)
+            controls = false
+        }
+    }
+    LaunchedEffect(controls) {
+        delay(80)
+        runCatching { if (controls) controlsFocus.requestFocus() else surfaceFocus.requestFocus() }
     }
     LaunchedEffect(toast) {
         if (toast != null) {
@@ -66,30 +90,27 @@ fun FullscreenScreen(vm: AppViewModel) {
         }
     }
 
+    // Back first closes the controls, then leaves full screen.
+    BackHandler(enabled = controls && menu == null) { controls = false }
+
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .focusRequester(focus)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { if (controls) controls = false else showControls() })
+            }
+            .focusRequester(surfaceFocus)
             .onKeyEvent { ev ->
-                if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (ev.type != KeyEventType.KeyDown || controls) return@onKeyEvent false
                 when (ev.nativeKeyEvent.keyCode) {
-                    AndroidKeyEvent.KEYCODE_DPAD_UP -> vm.zap(-1)
-                    AndroidKeyEvent.KEYCODE_DPAD_DOWN -> vm.zap(1)
-                    AndroidKeyEvent.KEYCODE_CHANNEL_UP -> vm.zap(1)
-                    AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> vm.zap(-1)
+                    AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_CHANNEL_DOWN -> vm.zap(-1)
+                    AndroidKeyEvent.KEYCODE_DPAD_DOWN, AndroidKeyEvent.KEYCODE_CHANNEL_UP -> vm.zap(1)
                     AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER,
-                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_INFO -> infoTick++
-                    AndroidKeyEvent.KEYCODE_MENU, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        resizeIdx = (resizeIdx + 1) % RESIZE_MODES.size
-                        toast = RESIZE_MODES[resizeIdx].second
-                    }
-                    AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
-                        vm.currentChannel?.let { ch ->
-                            vm.toggleFavorite(ch)
-                            toast = if (ch.key in vm.favorites) "Ajoutée aux favoris" else "Retirée des favoris"
-                        }
-                    }
+                    AndroidKeyEvent.KEYCODE_NUMPAD_ENTER, AndroidKeyEvent.KEYCODE_MENU,
+                    AndroidKeyEvent.KEYCODE_INFO -> showControls()
+                    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> showControls()
+                    AndroidKeyEvent.KEYCODE_CAPTIONS -> menu = FsMenu.SUBTITLES
                     else -> return@onKeyEvent false
                 }
                 true
@@ -108,55 +129,106 @@ fun FullscreenScreen(vm: AppViewModel) {
         }
 
         val ch = vm.currentChannel
-        if (showInfo && ch != null) {
+        if (controls && ch != null) {
             Column(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEE0B1220))))
-                    .padding(horizontal = 40.dp, vertical = 28.dp),
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF00B1220))))
+                    .padding(horizontal = 32.dp, vertical = 22.dp)
+                    // any key inside the bar keeps it on screen
+                    .onPreviewKeyEvent { activity++; false },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        ch.number.toString(), color = C.accentDark, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(C.accent, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+                        ch.number.toString(), color = C.accentDark, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(C.accent, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
                     )
-                    Spacer(Modifier.width(16.dp))
+                    Spacer(Modifier.width(14.dp))
                     if (ch.logo != null) {
                         AsyncImage(
                             model = ch.logo, contentDescription = null,
-                            modifier = Modifier.size(width = 70.dp, height = 44.dp).clip(RoundedCornerShape(6.dp)),
+                            modifier = Modifier.size(width = 62.dp, height = 40.dp).clip(RoundedCornerShape(6.dp)),
                         )
-                        Spacer(Modifier.width(16.dp))
+                        Spacer(Modifier.width(14.dp))
                     }
                     Text(
                         ch.name + if (ch.key in vm.favorites) "  ♥" else "",
-                        color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                        color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                     )
-                    Text(vm.groupLabel(vm.selectedGroup), color = C.muted, fontSize = 16.sp)
+                    Text(vm.groupLabel(vm.selectedGroup), color = C.muted, fontSize = 15.sp)
                 }
                 val now = System.currentTimeMillis()
                 val cur = vm.epg.firstOrNull { now in it.start until it.end }
                 val next = vm.epg.firstOrNull { it.start >= (cur?.end ?: now) }
-                if (cur != null || next != null) {
-                    Spacer(Modifier.height(12.dp))
-                    cur?.let {
-                        Text("Maintenant  ${hFmt.format(Date(it.start))}–${hFmt.format(Date(it.end))}  ${it.title}",
-                            color = C.text, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    next?.let {
-                        Text("Ensuite  ${hFmt.format(Date(it.start))}  ${it.title}",
-                            color = C.muted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                cur?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Maintenant  ${hFmt.format(Date(it.start))}–${hFmt.format(Date(it.end))}  ${it.title}",
+                        color = C.text, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "▲▼ changer de chaîne   ◀ favori   ▶ format d'image   OK infos   Retour : liste",
-                    color = C.muted, fontSize = 14.sp,
-                )
+                next?.let {
+                    Text("Ensuite  ${hFmt.format(Date(it.start))}  ${it.title}",
+                        color = C.muted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PillButton("◀ Précédente", focusRequester = controlsFocus) { activity++; vm.zap(-1) }
+                    PillButton("Suivante ▶") { activity++; vm.zap(1) }
+                    PillButton("Sous-titres") { menu = FsMenu.SUBTITLES }
+                    PillButton("Audio") { menu = FsMenu.AUDIO }
+                    PillButton("Format") { menu = FsMenu.FORMAT }
+                    PillButton(if (ch.key in vm.favorites) "Retirer des favoris" else "♥ Favori") {
+                        activity++
+                        vm.toggleFavorite(ch)
+                        toast = if (ch.key in vm.favorites) "Ajoutée aux favoris" else "Retirée des favoris"
+                    }
+                    PillButton("Liste des chaînes") { vm.back() }
+                }
             }
         }
     }
-    AutoFocus(focus)
+
+    when (menu) {
+        FsMenu.SUBTITLES -> {
+            val tracks = remember { PlayerHolder.tracks(MediaC.TRACK_TYPE_TEXT) }
+            val items = if (tracks.isEmpty()) {
+                listOf(MenuItem("Aucun sous-titre dans ce flux") {})
+            } else {
+                listOf(MenuItem((if (tracks.none { it.selected }) "✓ " else "") + "Désactivés") {
+                    PlayerHolder.disableSubtitles(); toast = "Sous-titres désactivés"
+                }) + tracks.map { t ->
+                    MenuItem((if (t.selected) "✓ " else "") + t.label) {
+                        PlayerHolder.selectTrack(MediaC.TRACK_TYPE_TEXT, t); toast = "Sous-titres : ${t.label}"
+                    }
+                }
+            }
+            MenuDialog("Sous-titres", items) { menu = null; activity++ }
+        }
+        FsMenu.AUDIO -> {
+            val tracks = remember { PlayerHolder.tracks(MediaC.TRACK_TYPE_AUDIO) }
+            val items = if (tracks.size <= 1) {
+                listOf(MenuItem(if (tracks.isEmpty()) "Aucune piste audio détectée" else "Une seule langue : ${tracks[0].label}") {})
+            } else {
+                tracks.map { t ->
+                    MenuItem((if (t.selected) "✓ " else "") + t.label) {
+                        PlayerHolder.selectTrack(MediaC.TRACK_TYPE_AUDIO, t); toast = "Audio : ${t.label}"
+                    }
+                }
+            }
+            MenuDialog("Langue audio", items) { menu = null; activity++ }
+        }
+        FsMenu.FORMAT -> {
+            MenuDialog(
+                "Format de l'image",
+                RESIZE_MODES.mapIndexed { i, (_, label) ->
+                    MenuItem((if (i == resizeIdx) "✓ " else "") + label) { resizeIdx = i; toast = label }
+                },
+            ) { menu = null; activity++ }
+        }
+        null -> Unit
+    }
 }

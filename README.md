@@ -18,4 +18,5 @@ Pour mettre à jour : retélécharge le même lien et installe par-dessus. Tes l
 
 - **OK** : aperçu de la chaîne, puis OK à nouveau pour le plein écran
 - **Appui long sur OK** (ou touche Menu) : favoris, masquer une chaîne ou une catégorie
-- **Plein écran** : ▲▼ changer de chaîne, ◀ favori, ▶ format d'image, OK infos, Retour : liste
+- **Plein écran** : ▲▼ changer de chaîne ; OK (ou toucher l'écran) affiche la barre de commandes :
+  chaîne précédente/suivante, sous-titres, langue audio, format d'image, favori, liste des chaînes

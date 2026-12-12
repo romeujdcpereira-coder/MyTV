@@ -6,7 +6,10 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -15,6 +18,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import okhttp3.OkHttpClient
+
+data class TrackOption(val label: String, val group: TrackGroup, val index: Int, val selected: Boolean)
 
 /** One shared ExoPlayer for the preview and the full-screen view, so switching between them is instant. */
 object PlayerHolder {
@@ -105,6 +110,45 @@ object PlayerHolder {
     }
 
     fun isPlaying(): Boolean = player?.isPlaying == true
+
+    /** Audio (C.TRACK_TYPE_AUDIO) or subtitle (C.TRACK_TYPE_TEXT) tracks of the current stream. */
+    fun tracks(type: Int): List<TrackOption> {
+        val p = player ?: return emptyList()
+        val out = ArrayList<TrackOption>()
+        for (g in p.currentTracks.groups) {
+            if (g.type != type) continue
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                val f = g.getTrackFormat(i)
+                val lang = f.language?.takeIf { it.isNotBlank() && it != "und" }?.let {
+                    java.util.Locale(it).getDisplayLanguage(java.util.Locale.FRENCH)
+                        .replaceFirstChar { c -> c.uppercase() }
+                }
+                val base = f.label?.takeIf { it.isNotBlank() } ?: lang ?: "Piste ${out.size + 1}"
+                val extra = if (type == C.TRACK_TYPE_AUDIO && f.channelCount > 2) " (${f.channelCount} canaux)" else ""
+                out += TrackOption(base + extra, g.mediaTrackGroup, i, g.isTrackSelected(i))
+            }
+        }
+        return out
+    }
+
+    fun selectTrack(type: Int, t: TrackOption) {
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(type, false)
+            .setOverrideForType(TrackSelectionOverride(t.group, t.index))
+            .build()
+    }
+
+    fun disableSubtitles() {
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+    }
+
+    fun subtitlesOn(): Boolean = tracks(C.TRACK_TYPE_TEXT).any { it.selected }
 
     private fun describe(e: PlaybackException): String = when (e.errorCode) {
         PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
