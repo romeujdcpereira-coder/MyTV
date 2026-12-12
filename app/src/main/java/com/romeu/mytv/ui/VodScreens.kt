@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -241,6 +243,7 @@ private fun PosterCard(
 
 // ---------------------------------------------------------------- film
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MovieDetailScreen(vm: AppViewModel, item: VodItem) {
     var details by remember { mutableStateOf<VodDetails?>(null) }
@@ -260,7 +263,10 @@ fun MovieDetailScreen(vm: AppViewModel, item: VodItem) {
             d?.cast?.let { tr("Avec : %s", it) },
         ),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             if (saved > 15_000) {
                 PillButton("▶ " + tr("Reprendre à %s", formatTime(saved)), focusRequester = playFocus) {
                     vm.playVod(item.name, item.url, item.key, startAt = saved)
@@ -387,18 +393,24 @@ private fun DetailLayout(
                 modifier = Modifier.matchParentSize(), alpha = 0.25f)
             Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(C.bg, Color.Transparent))))
         }
-        Row(Modifier.padding(28.dp)) {
-            Box(Modifier.width(170.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(C.panel2)) {
+        // Buttons come right after the title so they are visible even on a short phone screen;
+        // the page also scrolls (except inside the series list, which scrolls on its own).
+        val scroll = rememberScrollState()
+        Row(
+            (if (fillHeight) Modifier.fillMaxSize().verticalScroll(scroll) else Modifier)
+                .padding(horizontal = 24.dp, vertical = 18.dp),
+        ) {
+            Box(Modifier.width(140.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(C.panel2)) {
                 if (poster != null) AsyncImage(model = poster, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(22.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, color = C.text, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (meta.isNotBlank()) Text(meta, color = C.accent, fontSize = 15.sp)
-                plot?.let { Text(it, color = C.text, fontSize = 15.sp, maxLines = 6, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Start) }
-                extra.forEach { Text(it, color = C.muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                Spacer(Modifier.height(6.dp))
+                Text(title, color = C.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (meta.isNotBlank()) Text(meta, color = C.accent, fontSize = 14.sp)
                 actions()
+                plot?.let { Text(it, color = C.text, fontSize = 15.sp, textAlign = TextAlign.Start) }
+                extra.forEach { Text(it, color = C.muted, fontSize = 13.sp) }
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
