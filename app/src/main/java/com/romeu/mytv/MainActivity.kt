@@ -22,6 +22,7 @@ import com.romeu.mytv.ui.LiveScreen
 import com.romeu.mytv.ui.PlaylistsScreen
 import com.romeu.mytv.ui.SettingsScreen
 import com.romeu.mytv.ui.ManageGroupsScreen
+import com.romeu.mytv.ui.GuideScreen
 import com.romeu.mytv.ui.MovieDetailScreen
 import com.romeu.mytv.ui.SeriesDetailScreen
 import com.romeu.mytv.ui.VodBrowseScreen
@@ -48,7 +49,8 @@ class MainActivity : ComponentActivity() {
                             Screen.Live -> LiveScreen(vm)
                             Screen.Fullscreen -> FullscreenScreen(vm)
                             Screen.Settings -> SettingsScreen(vm)
-                            Screen.ManageGroups -> ManageGroupsScreen(vm)
+                            is Screen.ManageGroups -> ManageGroupsScreen(vm, s.kind)
+                            Screen.Guide -> GuideScreen(vm)
                             is Screen.VodBrowse -> VodBrowseScreen(vm, s.series)
                             is Screen.MovieDetail -> MovieDetailScreen(vm, s.item)
                             is Screen.SeriesDetail -> SeriesDetailScreen(vm, s.item)

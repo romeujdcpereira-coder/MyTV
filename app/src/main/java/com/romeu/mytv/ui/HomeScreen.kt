@@ -64,7 +64,7 @@ fun HomeScreen(vm: AppViewModel) {
     BoxWithConstraints(Modifier.fillMaxSize().background(C.bg)) {
         // Phones in landscape are short: shrink everything so the whole screen fits.
         val compact = maxHeight < 560.dp
-        val tileW: Dp = if (compact) 190.dp else 260.dp
+        val tileW: Dp = if (compact) 165.dp else 230.dp
         val tileH: Dp = if (compact) 120.dp else 190.dp
 
         Column(
@@ -98,6 +98,7 @@ fun HomeScreen(vm: AppViewModel) {
                 Tile("📺", tr("Direct"), null, content != null, tileW, tileH, compact, liveFocus) { vm.push(Screen.Live) }
                 Tile("🎬", tr("Films"), null, vm.current != null, tileW, tileH, compact) { vm.push(Screen.VodBrowse(series = false)) }
                 Tile("🎞️", tr("Séries"), null, vm.current != null, tileW, tileH, compact) { vm.push(Screen.VodBrowse(series = true)) }
+                Tile("📅", tr("Guide TV"), null, content != null, tileW, tileH, compact) { vm.push(Screen.Guide) }
             }
             if (vm.loading && content == null) {
                 Spacer(Modifier.height(16.dp))

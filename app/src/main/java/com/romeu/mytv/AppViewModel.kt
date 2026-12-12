@@ -28,7 +28,9 @@ sealed interface Screen {
     data object Live : Screen
     data object Fullscreen : Screen
     data object Settings : Screen
-    data object ManageGroups : Screen
+    /** kind: "live", "m" (films) or "s" (séries). */
+    data class ManageGroups(val kind: String = "live") : Screen
+    data object Guide : Screen
     data class VodBrowse(val series: Boolean) : Screen
     data class MovieDetail(val item: com.romeu.mytv.data.VodItem) : Screen
     data class SeriesDetail(val item: com.romeu.mytv.data.SeriesItem) : Screen
@@ -90,6 +92,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var vodError by mutableStateOf<String?>(null)
         private set
     var vodFavorites by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var vodHiddenM by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var vodHiddenS by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var vodOrderM by mutableStateOf<List<String>>(emptyList())
+        private set
+    var vodOrderS by mutableStateOf<List<String>>(emptyList())
+        private set
+    var vodSortM by mutableStateOf(store.vodSort("m"))
+        private set
+    var vodSortS by mutableStateOf(store.vodSort("s"))
+        private set
+
+    // full TV guide
+    var guide by mutableStateOf<com.romeu.mytv.data.GuideData?>(null)
+        private set
+    var guideLoading by mutableStateOf(false)
+        private set
+    var guideError by mutableStateOf<String?>(null)
         private set
     var hiddenChannels by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -174,6 +196,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (backStack.size <= 1) return false
         val leaving = backStack.removeAt(backStack.lastIndex)
         if (leaving == Screen.Live || leaving is Screen.VodPlayer) PlayerHolder.stop()
+        // Leaving full screen towards something other than the live list (e.g. the guide): stop the sound.
+        if (leaving == Screen.Fullscreen && screen != Screen.Live) PlayerHolder.stop()
         return true
     }
 
@@ -221,6 +245,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             content = null
             vod = null
             vodError = null
+            guide = null
+            guideError = null
             selectedGroup = GROUP_ALL
         }
         current = p
@@ -229,6 +255,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         favorites = favoriteOrder.toSet()
         groupOrder = store.groupOrder(p.id)
         vodFavorites = store.vodFavorites(p.id)
+        vodHiddenM = store.vodHidden("m", p.id)
+        vodHiddenS = store.vodHidden("s", p.id)
+        vodOrderM = store.vodOrder("m", p.id)
+        vodOrderS = store.vodOrder("s", p.id)
         search = ""
         hiddenChannels = store.hiddenChannels(p.id)
         hiddenGroups = store.hiddenGroups(p.id)
@@ -398,6 +428,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ----- films / séries categories -----
+    fun vodGroupsAll(kind: String): List<String> {
+        val v = vod ?: return emptyList()
+        val base = if (kind == "s") v.seriesGroups else v.movieGroups
+        val order = if (kind == "s") vodOrderS else vodOrderM
+        return when (if (kind == "s") vodSortS else vodSortM) {
+            SortMode.ALPHA -> base.sortedBy { it.lowercase() }
+            SortMode.CUSTOM -> {
+                val pos = order.withIndex().associate { it.value to it.index }
+                base.sortedBy { pos[it] ?: (10_000 + base.indexOf(it)) }
+            }
+            else -> base
+        }
+    }
+    fun vodHidden(kind: String): Set<String> = if (kind == "s") vodHiddenS else vodHiddenM
+    fun vodSort(kind: String): SortMode = if (kind == "s") vodSortS else vodSortM
+
+    fun toggleVodGroup(kind: String, g: String) {
+        val p = current ?: return
+        val h = vodHidden(kind).let { if (g in it) it - g else it + g }
+        if (kind == "s") vodHiddenS = h else vodHiddenM = h
+        store.setVodHidden(kind, p.id, h)
+    }
+    fun setAllVodGroupsHidden(kind: String, hidden: Boolean) {
+        val p = current ?: return
+        val h = if (hidden) vodGroupsAll(kind).toSet() else emptySet()
+        if (kind == "s") vodHiddenS = h else vodHiddenM = h
+        store.setVodHidden(kind, p.id, h)
+    }
+    fun chooseVodSort(kind: String, m: SortMode) {
+        if (kind == "s") vodSortS = m else vodSortM = m
+        store.setVodSort(kind, m)
+    }
+    fun moveVodGroup(kind: String, g: String, delta: Int) {
+        val p = current ?: return
+        val list = vodGroupsAll(kind).toMutableList()
+        val i = list.indexOf(g)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= list.size) return
+        list.removeAt(i)
+        list.add(j, g)
+        if (kind == "s") vodOrderS = list else vodOrderM = list
+        store.setVodOrder(kind, p.id, list)
+        chooseVodSort(kind, SortMode.CUSTOM)
+    }
+
+    // ----- full TV guide -----
+    fun loadGuide(force: Boolean) {
+        val p = current ?: return
+        val c = content ?: return
+        if (guideLoading) return
+        if (guide != null && !force) return
+        guideLoading = true
+        guideError = null
+        viewModelScope.launch {
+            try {
+                guide = repo.loadGuide(p, c, force)
+            } catch (e: Exception) {
+                guideError = e.message ?: "?"
+            } finally {
+                guideLoading = false
+            }
+        }
+    }
+
+    fun programmesFor(ch: Channel): List<EpgEntry> {
+        val id = ch.epgId?.trim()?.lowercase() ?: return emptyList()
+        return guide?.programmes?.get(id) ?: emptyList()
+    }
+
     fun toggleVodFavorite(key: String) {
         val p = current ?: return
         vodFavorites = if (key in vodFavorites) vodFavorites - key else vodFavorites + key
@@ -481,7 +581,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = current ?: return
         epgJob = viewModelScope.launch {
             delay(400) // don't hammer the server while zapping fast
-            epg = repo.epg(p, ch)
+            val short = repo.epg(p, ch)
+            epg = short.ifEmpty { programmesFor(ch).filter { it.end > System.currentTimeMillis() }.take(4) }
         }
     }
 

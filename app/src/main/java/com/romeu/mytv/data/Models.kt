@@ -20,6 +20,8 @@ data class Channel(
     val url: String,
     val number: Int,
     val streamId: Int? = null,
+    /** Id used to match the channel with the TV guide (tvg-id / epg_channel_id). */
+    val epgId: String? = null,
 )
 
 data class AccountInfo(
@@ -35,6 +37,8 @@ data class LiveContent(
     val account: AccountInfo?,
     val fetchedAt: Long,
     val offline: Boolean = false,
+    /** TV guide address announced by an M3U list (url-tvg). */
+    val epgUrl: String? = null,
 )
 
 data class EpgEntry(
@@ -103,4 +107,10 @@ data class VodDetails(
 data class SeriesDetails(
     val info: VodDetails,
     val episodes: List<Episode>,
+)
+
+/** Full TV guide: programmes per guide id (lower-case), for roughly yesterday evening to tomorrow. */
+data class GuideData(
+    val fetchedAt: Long,
+    val programmes: Map<String, List<EpgEntry>>,
 )

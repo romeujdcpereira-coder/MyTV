@@ -63,6 +63,18 @@ class Store(context: Context) {
     }
     fun setGroupOrder(pid: String, v: List<String>) = prefs.edit().putString("grouporder_$pid", gson.toJson(v)).apply()
 
+    // Films / séries categories: hidden ones, own order and sort, per kind ("m" or "s").
+    fun vodHidden(kind: String, pid: String): Set<String> = set("hidevod_${kind}_$pid")
+    fun setVodHidden(kind: String, pid: String, v: Set<String>) = putSet("hidevod_${kind}_$pid", v)
+    fun vodOrder(kind: String, pid: String): List<String> {
+        val json = prefs.getString("ordvod_${kind}_$pid", null) ?: return emptyList()
+        val type = object : TypeToken<List<String>>() {}.type
+        return try { gson.fromJson<List<String>>(json, type) ?: emptyList() } catch (e: Exception) { emptyList() }
+    }
+    fun setVodOrder(kind: String, pid: String, v: List<String>) = prefs.edit().putString("ordvod_${kind}_$pid", gson.toJson(v)).apply()
+    fun vodSort(kind: String): SortMode = enumOr(prefs.getString("sortvod_$kind", null), SortMode.PROVIDER)
+    fun setVodSort(kind: String, v: SortMode) = prefs.edit().putString("sortvod_$kind", v.name).apply()
+
     fun vodFavorites(pid: String): Set<String> = set("favvod_$pid")
     fun setVodFavorites(pid: String, v: Set<String>) = putSet("favvod_$pid", v)
 

@@ -130,7 +130,7 @@ fun LiveScreen(vm: AppViewModel) {
         if (groupsOpen) Column(Modifier.weight(0.27f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Header(tr("Catégories"), Modifier.weight(1f))
-                PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups) }
+                PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups("live")) }
             }
             Spacer(Modifier.height(6.dp))
             LazyColumn(state = groupState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
@@ -238,8 +238,11 @@ fun LiveScreen(vm: AppViewModel) {
 
         // ---- preview ----
         Column(Modifier.weight(if (groupsOpen) 0.38f else 0.45f).fillMaxHeight()) {
-            Header(vm.current?.name ?: "")
-            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Header(vm.current?.name ?: "", Modifier.weight(1f))
+                PillButton("📅 " + tr("Guide TV"), small = true) { vm.push(Screen.Guide) }
+            }
+            Spacer(Modifier.height(8.dp))
             Box(
                 Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black),
             ) {

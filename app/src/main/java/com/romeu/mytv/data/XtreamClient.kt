@@ -68,6 +68,7 @@ class XtreamClient(private val http: OkHttpClient) {
                 url = "$base/live/$user/$pass/$sid.ts",
                 number = o.str("num")?.toIntOrNull() ?: fallbackNum,
                 streamId = sid,
+                epgId = o.str("epg_channel_id")?.takeIf { it.isNotBlank() },
             )
         }
         val groups = cats.values.filter { g -> channels.any { it.group == g } }.toMutableList()
@@ -203,6 +204,9 @@ class XtreamClient(private val http: OkHttpClient) {
             backdrop = backdrop ?: o.str("movie_image")?.takeIf { it.isNotBlank() } ?: o.str("cover")?.takeIf { it.isNotBlank() },
         )
     }
+
+    /** Address of the provider's full XMLTV guide. */
+    fun xmltvUrl(p: Playlist): String = "${base(p)}/xmltv.php?username=${enc(p.username)}&password=${enc(p.password)}"
 
     fun shortEpg(p: Playlist, streamId: Int): List<EpgEntry> {
         val root = api(p, "get_short_epg", "&stream_id=$streamId&limit=4") as? JsonObject ?: return emptyList()

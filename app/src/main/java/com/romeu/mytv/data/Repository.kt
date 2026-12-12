@@ -107,6 +107,7 @@ class Repository(private val context: Context) {
     fun deleteCache(pid: String) {
         cacheFile(pid).delete()
         vodCacheFile(pid).delete()
+        guideFile(pid).delete()
     }
 
     /**
@@ -179,7 +180,51 @@ class Repository(private val context: Context) {
             }
             val groups = LinkedHashSet<String>()
             channels.forEach { groups += it.group }
-            LiveContent(channels, groups.toList(), null, System.currentTimeMillis())
+            LiveContent(channels, groups.toList(), null, System.currentTimeMillis(), epgUrl = parsed.epgUrl)
+        }
+    }
+
+    // ---------- full TV guide ----------
+    private fun guideFile(pid: String) = File(context.filesDir, "guide_$pid.json")
+
+    fun readGuide(pid: String): GuideData? = try {
+        val f = guideFile(pid)
+        if (f.exists()) f.reader().use { gson.fromJson(it, GuideData::class.java) } else null
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Downloads the XMLTV guide (refreshed every 12 h) and keeps only this list's channels. */
+    suspend fun loadGuide(p: Playlist, content: LiveContent, force: Boolean): GuideData = withContext(Dispatchers.IO) {
+        val cached = readGuide(p.id)
+        if (!force && cached != null && System.currentTimeMillis() - cached.fetchedAt < 12 * 3600 * 1000L) {
+            return@withContext cached
+        }
+        val url = when (p.type) {
+            SourceType.XTREAM -> xtream.xmltvUrl(p)
+            SourceType.M3U -> content.epgUrl ?: throw IllegalStateException("cette liste n'indique pas de guide TV")
+        }
+        val wanted = content.channels.mapNotNull { it.epgId?.trim()?.lowercase() }.toHashSet()
+        if (wanted.isEmpty()) throw IllegalStateException("aucune chaîne n'a d'identifiant de guide")
+        val now = System.currentTimeMillis()
+        try {
+            val req = Request.Builder().url(url).build()
+            val programmes = http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("Le serveur a répondu ${resp.code}")
+                val raw = java.io.BufferedInputStream(resp.body?.byteStream() ?: throw IllegalStateException("guide vide"))
+                // Guides are often served as .xml.gz without a gzip header: look at the first bytes.
+                raw.mark(2)
+                val b1 = raw.read()
+                val b2 = raw.read()
+                raw.reset()
+                val stream = if (b1 == 0x1f && b2 == 0x8b) java.util.zip.GZIPInputStream(raw) else raw
+                XmltvParser.parse(stream, wanted, now - 6 * 3600 * 1000L, now + 36 * 3600 * 1000L)
+            }
+            val g = GuideData(now, programmes)
+            try { guideFile(p.id).writer().use { gson.toJson(g, it) } } catch (_: Exception) {}
+            g
+        } catch (e: Exception) {
+            cached ?: throw IllegalStateException(friendly(e), e)
         }
     }
 

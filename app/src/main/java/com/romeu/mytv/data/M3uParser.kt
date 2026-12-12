@@ -2,7 +2,7 @@ package com.romeu.mytv.data
 
 import java.io.Reader
 
-data class ParsedM3u(val live: List<Channel>, val vod: VodContent)
+data class ParsedM3u(val live: List<Channel>, val vod: VodContent, val epgUrl: String? = null)
 
 object M3uParser {
     private val attrRegex = Regex("""([\w-]+)="([^"]*)"""")
@@ -19,6 +19,8 @@ object M3uParser {
         val episodes = LinkedHashMap<String, MutableList<Episode>>()
         var name: String? = null
         var logo: String? = null
+        var tvgId: String? = null
+        var epgUrl: String? = null
         var group = NO_GROUP
         var number = 0
         val seen = HashSet<String>()
@@ -26,10 +28,15 @@ object M3uParser {
             for (raw in lines) {
                 val line = raw.trim()
                 when {
+                    line.startsWith("#EXTM3U", ignoreCase = true) -> {
+                        val attrs = attrRegex.findAll(line).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+                        epgUrl = (attrs["url-tvg"] ?: attrs["x-tvg-url"])?.split(',')?.firstOrNull()?.trim()?.ifBlank { null }
+                    }
                     line.startsWith("#EXTINF", ignoreCase = true) -> {
                         val attrs = attrRegex.findAll(line)
                             .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
                         logo = attrs["tvg-logo"]?.takeIf { it.isNotBlank() }
+                        tvgId = attrs["tvg-id"]?.takeIf { it.isNotBlank() }
                         group = attrs["group-title"]?.takeIf { it.isNotBlank() } ?: NO_GROUP
                         val afterComma = line.substringAfterLast(",", "").trim()
                         name = afterComma.ifBlank { attrs["tvg-name"] ?: "" }.ifBlank { null }
@@ -61,11 +68,12 @@ object M3uParser {
                             }
                             else -> {
                                 number++
-                                live += Channel(key = key, name = n, logo = logo, group = group, url = line, number = number)
+                                live += Channel(key = key, name = n, logo = logo, group = group, url = line, number = number, epgId = tvgId)
                             }
                         }
                         name = null
                         logo = null
+                        tvgId = null
                         group = NO_GROUP
                     }
                 }
@@ -78,6 +86,6 @@ object M3uParser {
             seriesGroups = seriesMap.values.map { it.group }.distinct(),
             m3uEpisodes = episodes.mapValues { (_, v) -> v.sortedWith(compareBy({ it.season }, { it.number })) },
         )
-        return ParsedM3u(live, vod)
+        return ParsedM3u(live, vod, epgUrl)
     }
 }

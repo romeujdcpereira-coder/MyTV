@@ -81,15 +81,17 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
         else if (series) v.series.map { Card(it.key, it.name, it.poster, it.group, it.rating?.let { r -> "★ $r" } ?: it.year, 0) }
         else v.movies.map { Card(it.key, it.name, it.poster, it.group, it.rating?.let { r -> "★ $r" }, it.added) }
     }
-    val groups: List<String> = remember(v, series) {
-        if (v == null) emptyList() else listOf(FAV, ALL) + (if (series) v.seriesGroups else v.movieGroups)
+    val kind = if (series) "s" else "m"
+    val hidden = vm.vodHidden(kind)
+    val groups: List<String> = remember(v, series, hidden, vm.vodSort(kind), vm.vodOrderM, vm.vodOrderS) {
+        if (v == null) emptyList() else listOf(FAV, ALL) + vm.vodGroupsAll(kind).filter { it !in hidden }
     }
-    val shown = remember(cards, group, query, sort, vm.vodFavorites) {
+    val shown = remember(cards, group, query, sort, vm.vodFavorites, hidden) {
         val q = query.trim().lowercase()
         var list = when {
             q.isNotEmpty() -> cards.filter { it.name.lowercase().contains(q) }
             group == FAV -> cards.filter { it.key in vm.vodFavorites }
-            group == ALL -> cards
+            group == ALL -> cards.filter { it.group !in hidden }
             else -> cards.filter { it.group == group }
         }
         list = when (sort) {
@@ -109,8 +111,11 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
     Row(Modifier.fillMaxSize().background(C.bg).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         // ---- categories ----
         Column(Modifier.weight(0.26f).fillMaxHeight()) {
-            Text(if (series) tr("Séries") else tr("Films"), color = C.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 8.dp, start = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                Text(if (series) tr("Séries") else tr("Films"), color = C.accent, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp))
+                PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups(kind)) }
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                 items(groups, key = { it }) { g ->
                     FocusBox(
@@ -122,7 +127,7 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
                         val label = when (g) { FAV -> "♥ " + tr("Favoris"); ALL -> "☰ " + tr("Tout"); else -> g }
                         val count = when (g) {
                             FAV -> cards.count { it.key in vm.vodFavorites }
-                            ALL -> cards.size
+                            ALL -> cards.count { it.group !in hidden }
                             else -> cards.count { it.group == g }
                         }
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {

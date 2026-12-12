@@ -206,6 +206,7 @@ fun FullscreenScreen(vm: AppViewModel) {
                     if (CastManager.available) {
                         PillButton("📺 " + tr("Diffuser")) { menu = FsMenu.CAST }
                     }
+                    PillButton("📅 " + tr("Guide TV")) { vm.push(com.romeu.mytv.Screen.Guide) }
                     PillButton(tr("Liste des chaînes")) { vm.back() }
                 }
             }
