@@ -165,7 +165,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val c = repo.load(p, force)
-                setContent(c)
+                applyContent(c)
                 maybeAutoplay()
             } catch (e: Exception) {
                 loadError = e.message ?: "Impossible de charger la liste"
@@ -175,7 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun setContent(c: LiveContent) {
+    private fun applyContent(c: LiveContent) {
         content = c
         val m = LinkedHashMap<String, MutableList<Channel>>()
         c.channels.forEach { ch -> m.getOrPut(ch.group) { ArrayList() }.add(ch) }

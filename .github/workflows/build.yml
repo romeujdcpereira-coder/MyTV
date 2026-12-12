@@ -70,7 +70,7 @@ jobs:
             if [ -f build.log ]; then
               grep -E "^e: |error:|What went wrong|Could not|Unresolved|FAILURE" -A4 build.log | head -c 30000
               echo "----- fin du log -----"
-              tail -c 20000 build.log
+              grep -v "^\s*at " build.log | tail -c 6000
             else
               echo "Pas de build.log : echec avant la compilation."
             fi
