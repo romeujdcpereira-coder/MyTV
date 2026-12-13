@@ -47,7 +47,12 @@ object PlayerHolder {
 
     /** "exo" = MyTV's player (ExoPlayer), "vlc" = embedded VLC. */
     var engine by mutableStateOf("exo")
-    val isVlc get() = engine == "vlc"
+
+    /** True while VLC takes over a video that MyTV's engine could not play. */
+    var fallbackVlc by mutableStateOf(false)
+        private set
+    val isVlc get() = engine == "vlc" || fallbackVlc
+    private var appContext: Context? = null
 
     /** Called when a film or episode reaches its end. */
     var onEnded: (() -> Unit)? = null
@@ -67,6 +72,7 @@ object PlayerHolder {
     }
 
     fun get(context: Context): ExoPlayer {
+        appContext = context.applicationContext
         player?.let { return it }
         val dataSource = OkHttpDataSource.Factory(http ?: OkHttpClient())
         val loadControl = DefaultLoadControl.Builder()
@@ -99,11 +105,19 @@ object PlayerHolder {
                         p.seekToDefaultPosition()
                         p.prepare()
                     }
-                    url != null && !triedHls -> {
+                    url != null && !triedHls && !hasKnownExtension(url) -> {
                         // Some providers serve HLS without a .m3u8 extension: retry once as HLS.
                         triedHls = true
                         p.setMediaItem(item(url, forceHls = true))
                         p.prepare()
+                    }
+                    url != null && appContext != null && !fallbackVlc -> {
+                        // MyTV's engine can't read this stream: hand it to VLC, which plays almost everything.
+                        val pos = if (p.duration > 0) p.currentPosition.coerceAtLeast(0) else 0L
+                        p.stop()
+                        buffering = true
+                        fallbackVlc = true
+                        VlcEngine.play(appContext!!, url, pos)
                     }
                     else -> error = describe(e)
                 }
@@ -111,6 +125,20 @@ object PlayerHolder {
         })
         player = p
         return p
+    }
+
+    private val videoExtensions = listOf(".m3u8", ".mpd", ".ts", ".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".m4v", ".mpg", ".mpeg", ".wmv")
+    private fun hasKnownExtension(url: String): Boolean {
+        val path = url.substringBefore('?').lowercase()
+        return videoExtensions.any { path.endsWith(it) }
+    }
+
+    /** Leaves the VLC fallback when another video is started (MyTV's engine is tried again first). */
+    private fun leaveFallback(url: String) {
+        if (fallbackVlc && url != VlcEngine.currentUrl) {
+            VlcEngine.stop()
+            fallbackVlc = false
+        }
     }
 
     private fun item(url: String, forceHls: Boolean): MediaItem {
@@ -122,6 +150,7 @@ object PlayerHolder {
     }
 
     fun play(context: Context, url: String) {
+        leaveFallback(url)
         if (isVlc) {
             if (url == VlcEngine.currentUrl && error == null) { VlcEngine.resume(); return }
             VlcEngine.play(context, url, 0)
@@ -142,6 +171,7 @@ object PlayerHolder {
 
     /** Starts a film/episode, optionally from a saved position. */
     fun playAt(context: Context, url: String, positionMs: Long) {
+        leaveFallback(url)
         if (isVlc) {
             VlcEngine.play(context, url, positionMs)
             return
@@ -167,6 +197,7 @@ object PlayerHolder {
         player?.stop()
         currentUrl = null
         VlcEngine.stop()
+        fallbackVlc = false
         buffering = false
     }
 
