@@ -1,5 +1,13 @@
 package com.romeu.mytv.ui
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.layout
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.background
 import com.romeu.mytv.tr
 import androidx.compose.foundation.layout.Arrangement
@@ -60,8 +68,21 @@ fun LiveScreen(vm: AppViewModel) {
         groups.associateWith { vm.groupCount(it) }
     }
     var searching by remember { mutableStateOf(false) }
-    // The category column folds away once a category is chosen, so the channel names have room.
-    var groupsOpen by remember { mutableStateOf(vm.currentChannel == null) }
+    // Three drawers: 0 = countries, 1 = lists of the chosen country, 2 = channels.
+    // Opening a drawer folds the previous one into a narrow vertical tab.
+    var level by remember { mutableStateOf(if (vm.currentChannel == null) 0 else 2) }
+    var country by remember { mutableStateOf(countryOf(vm.selectedGroup)) }
+    val countries = remember(groups) {
+        listOf(GROUP_FAVORITES, GROUP_ALL) + groups.filter { it != GROUP_FAVORITES && it != GROUP_ALL }.map { countryOf(it) }.distinct()
+    }
+    val countryLists = remember(groups, country) {
+        groups.filter { it != GROUP_FAVORITES && it != GROUP_ALL && countryOf(it) == country }
+    }
+    val countryFocus = remember { FocusRequester() }
+    // Time of the last "left" press: a folded tab only opens on focus right after one,
+    // not when focus lands on it by itself while a drawer closes.
+    var lastLeft by remember { mutableStateOf(0L) }
+    BackHandler(enabled = level > 0) { level = if (level == 2 && country !in SPECIAL) 1 else 0 }
     val channels = remember(
         vm.selectedGroup, vm.content, vm.favoriteOrder, vm.hiddenChannels, vm.hiddenGroups, vm.showHidden, vm.channelSort,
         vm.search, searching,
@@ -70,6 +91,7 @@ fun LiveScreen(vm: AppViewModel) {
     val groupState = rememberLazyListState()
     val chState = rememberLazyListState()
     val groupFocus = remember { FocusRequester() }
+    val firstGroupFocus = remember { FocusRequester() }
     val currentFocus = remember { FocusRequester() }
     val firstChFocus = remember { FocusRequester() }
     var groupMenu by remember { mutableStateOf<String?>(null) }
@@ -81,8 +103,6 @@ fun LiveScreen(vm: AppViewModel) {
     // Entering the screen: resume the preview and put the remote on the current channel.
     LaunchedEffect(Unit) {
         if (vm.liveLayout != "list") vm.replayCurrent()
-        val gi = groups.indexOf(vm.selectedGroup).coerceAtLeast(0)
-        groupState.scrollToItem(gi)
         val ci = channels.indexOfFirst { it.key == vm.currentChannel?.key }
         if (ci >= 0) {
             chState.scrollToItem(ci)
@@ -90,14 +110,18 @@ fun LiveScreen(vm: AppViewModel) {
             if (runCatching { currentFocus.requestFocus() }.isSuccess) return@LaunchedEffect
         }
         delay(120)
-        runCatching { groupFocus.requestFocus() }
+        runCatching { if (level == 0) countryFocus.requestFocus() else groupFocus.requestFocus() }
     }
-    // Opening the category list puts the remote on the current category.
-    LaunchedEffect(groupsOpen) {
-        if (!groupsOpen) return@LaunchedEffect
-        groupState.scrollToItem(groups.indexOf(vm.selectedGroup).coerceAtLeast(0))
-        delay(100)
-        runCatching { groupFocus.requestFocus() }
+    // Opening a drawer puts the remote on its current choice.
+    LaunchedEffect(level) {
+        when (level) {
+            0 -> { delay(100); runCatching { countryFocus.requestFocus() } }
+            1 -> {
+                groupState.scrollToItem(countryLists.indexOf(vm.selectedGroup).coerceAtLeast(0))
+                delay(100)
+                runCatching { groupFocus.requestFocus() }.onFailure { runCatching { firstGroupFocus.requestFocus() } }
+            }
+        }
     }
     // After choosing a category, jump to its first channel.
     LaunchedEffect(vm.selectedGroup, refocusChannels) {
@@ -108,52 +132,88 @@ fun LiveScreen(vm: AppViewModel) {
         runCatching { firstChFocus.requestFocus() }.onFailure { runCatching { currentFocus.requestFocus() } }
     }
 
-    Row(Modifier.fillMaxSize().background(C.bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        // ---- categories (folded) ----
-        if (!groupsOpen) {
-            FocusBox(
-                modifier = Modifier.width(58.dp).fillMaxHeight()
-                    .onFocusChanged { if (it.isFocused) groupsOpen = true },
-                onClick = { groupsOpen = true },
-            ) { f ->
-                Column(
-                    Modifier.fillMaxSize().padding(vertical = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("☰", color = if (f) C.accentDark else C.accent, fontSize = 26.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("▶", color = if (f) C.accentDark else C.muted, fontSize = 14.sp)
+    Row(
+        Modifier.fillMaxSize().background(C.bg).padding(20.dp)
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) lastLeft = System.currentTimeMillis()
+                false
+            },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        fun openOnLeft(l: Int) { if (System.currentTimeMillis() - lastLeft < 400) level = l }
+
+        // ---- 1. countries ----
+        if (level > 0) {
+            DrawerTab("1", tr("Pays") + " · " + countryName(country), { level = 0 }, { openOnLeft(0) })
+        } else Column(Modifier.weight(0.22f).fillMaxHeight()) {
+            Header(tr("Pays"), Modifier.padding(bottom = 6.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                itemsIndexed(countries, key = { _, c -> c }) { _, c ->
+                    val n = if (c in SPECIAL) counts[c] ?: 0 else groups.count { it !in SPECIAL && countryOf(it) == c }
+                    FocusBox(
+                        modifier = Modifier.fillMaxWidth(),
+                        selected = c == country,
+                        focusRequester = if (c == country) countryFocus else null,
+                        onClick = {
+                            country = c
+                            if (c in SPECIAL) {
+                                // Favourites / all channels have no lists: straight to the channels.
+                                focusChannelsAfterGroupClick = true
+                                if (vm.selectedGroup == c) refocusChannels++
+                                vm.selectedGroup = c
+                                level = 2
+                            } else level = 1
+                        },
+                    ) { f ->
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(
+                                when (c) { GROUP_FAVORITES -> "♥ " + tr("Favoris"); GROUP_ALL -> "☰ " + tr("Tout"); else -> countryName(c) },
+                                color = if (f) C.accentDark else C.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (c in SPECIAL) tr("%d chaînes", n) else tr("%d listes", n),
+                                color = if (f) C.accentDark else C.muted, fontSize = 13.sp,
+                            )
+                        }
+                    }
                 }
             }
         }
-        // ---- categories ----
-        if (groupsOpen) Column(Modifier.weight(0.27f).fillMaxHeight()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Header(tr("Catégories"), Modifier.weight(1f))
-                PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups("live")) }
-            }
-            Spacer(Modifier.height(6.dp))
-            LazyColumn(state = groupState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                itemsIndexed(groups, key = { _, g -> g }) { _, g ->
-                    val isHidden = g in vm.hiddenGroups
-                    FocusBox(
-                        modifier = Modifier.fillMaxWidth(),
-                        selected = g == vm.selectedGroup,
-                        dimmed = isHidden,
-                        focusRequester = if (g == vm.selectedGroup) groupFocus else null,
-                        onLongClick = if (g != GROUP_ALL && g != GROUP_FAVORITES) ({ groupMenu = g }) else null,
-                        onClick = {
-                            focusChannelsAfterGroupClick = true
-                            groupsOpen = false
-                            if (vm.selectedGroup == g) refocusChannels++
-                            vm.selectedGroup = g
-                        },
-                    ) { f ->
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val icon = when (g) { GROUP_FAVORITES -> "♥ "; GROUP_ALL -> "☰ "; else -> "" }
-                            Column(Modifier.weight(1f)) {
+
+        // ---- 2. lists of the country ----
+        if (country !in SPECIAL) {
+            if (level == 2) {
+                DrawerTab("2", tr("Liste") + " · " + vm.groupLabel(vm.selectedGroup), { level = 1 }, { openOnLeft(1) })
+            } else if (level == 1) Column(Modifier.weight(0.27f).fillMaxHeight()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Header(tr("Listes") + " · " + countryName(country), Modifier.weight(1f))
+                    PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups("live")) }
+                }
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(state = groupState, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    itemsIndexed(countryLists, key = { _, g -> g }) { idx, g ->
+                        val isHidden = g in vm.hiddenGroups
+                        FocusBox(
+                            modifier = Modifier.fillMaxWidth(),
+                            selected = g == vm.selectedGroup,
+                            dimmed = isHidden,
+                            focusRequester = when {
+                                g == vm.selectedGroup -> groupFocus
+                                idx == 0 -> firstGroupFocus
+                                else -> null
+                            },
+                            onLongClick = { groupMenu = g },
+                            onClick = {
+                                focusChannelsAfterGroupClick = true
+                                level = 2
+                                if (vm.selectedGroup == g) refocusChannels++
+                                vm.selectedGroup = g
+                            },
+                        ) { f ->
+                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 Text(
-                                    icon + vm.groupLabel(g), color = if (f) C.accentDark else C.text, fontSize = 17.sp,
+                                    vm.groupLabel(g), color = if (f) C.accentDark else C.text, fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -163,14 +223,14 @@ fun LiveScreen(vm: AppViewModel) {
                             }
                         }
                     }
-                }
-                item(key = "toggle-hidden") {
-                    FocusBox(modifier = Modifier.fillMaxWidth(), onClick = { vm.showHidden = !vm.showHidden }) { f ->
-                        Text(
-                            if (vm.showHidden) tr("Cacher les éléments masqués") else tr("Voir les éléments masqués"),
-                            color = if (f) C.accentDark else C.muted, fontSize = 15.sp,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        )
+                    item(key = "toggle-hidden") {
+                        FocusBox(modifier = Modifier.fillMaxWidth(), onClick = { vm.showHidden = !vm.showHidden }) { f ->
+                            Text(
+                                if (vm.showHidden) tr("Cacher les éléments masqués") else tr("Voir les éléments masqués"),
+                                color = if (f) C.accentDark else C.muted, fontSize = 15.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -178,7 +238,7 @@ fun LiveScreen(vm: AppViewModel) {
 
         // ---- channels ----
         val withPreview = vm.liveLayout != "list"
-        Column(Modifier.weight(if (!withPreview) 1f else if (groupsOpen) 0.35f else 0.55f).fillMaxHeight()) {
+        Column(Modifier.weight(if (!withPreview) 1f else if (level < 2) 0.35f else 0.55f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Header(
                     if (searching && vm.search.isNotBlank()) tr("Recherche") + " · ${channels.size}"
@@ -238,7 +298,7 @@ fun LiveScreen(vm: AppViewModel) {
         }
 
         // ---- preview ----
-        if (withPreview) Column(Modifier.weight(if (groupsOpen) 0.38f else 0.45f).fillMaxHeight()) {
+        if (withPreview) Column(Modifier.weight(if (level < 2) 0.38f else 0.45f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Header(vm.current?.name ?: "", Modifier.weight(1f))
                 PillButton("📅 " + tr("Guide TV"), small = true) { vm.push(Screen.Guide) }
@@ -359,3 +419,60 @@ fun EpgList(epg: List<EpgEntry>) {
         }
     }
 }
+
+private val SPECIAL = setOf(GROUP_FAVORITES, GROUP_ALL)
+private val OTHER = "\u0000other"
+private val COUNTRY_RE = Regex("""^\s*[|\[(]?\s*([A-Za-z]{2,4})\s*[|\]):\-]""")
+
+/** Country of a list, from the provider's prefix ("FR| SPORTS" → "FR"); lists without one go to "Autres". */
+fun countryOf(g: String): String {
+    if (g in SPECIAL) return g
+    return COUNTRY_RE.find(g)?.groupValues?.get(1)?.uppercase() ?: OTHER
+}
+
+private val COUNTRY_NAMES = mapOf(
+    "FR" to "France", "BE" to "Belgique", "CH" to "Suisse", "CA" to "Canada", "QC" to "Québec", "UK" to "Royaume-Uni",
+    "GB" to "Royaume-Uni", "US" to "États-Unis", "USA" to "États-Unis", "ES" to "Espagne", "IT" to "Italie",
+    "DE" to "Allemagne", "PT" to "Portugal", "BR" to "Brésil", "NL" to "Pays-Bas", "TR" to "Turquie", "MA" to "Maroc",
+    "DZ" to "Algérie", "TN" to "Tunisie", "AR" to "Arabe", "AF" to "Afrique", "AFR" to "Afrique", "PL" to "Pologne",
+    "RO" to "Roumanie", "RU" to "Russie", "IN" to "Inde", "PK" to "Pakistan", "GR" to "Grèce", "AL" to "Albanie",
+    "EX" to "Ex-Yougoslavie", "KU" to "Kurde", "IR" to "Iran", "IL" to "Israël", "SE" to "Suède", "NO" to "Norvège",
+    "DK" to "Danemark", "FI" to "Finlande", "AT" to "Autriche", "LU" to "Luxembourg", "MX" to "Mexique", "LAT" to "Amérique latine",
+    "4K" to "4K", "VIP" to "VIP",
+)
+
+fun countryName(c: String): String = when (c) {
+    GROUP_FAVORITES -> tr("Favoris")
+    GROUP_ALL -> tr("Tout")
+    OTHER -> tr("Autres")
+    else -> COUNTRY_NAMES[c] ?: c
+}
+
+/** Folded drawer: a narrow tab with its number and its name written vertically. */
+@Composable
+private fun DrawerTab(number: String, label: String, onOpen: () -> Unit, onFocus: () -> Unit) {
+    FocusBox(
+        modifier = Modifier.width(50.dp).fillMaxHeight().onFocusChanged { if (it.isFocused) onFocus() },
+        onClick = onOpen,
+    ) { f ->
+        Column(Modifier.fillMaxSize().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(number, color = if (f) C.accentDark else C.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                Text(
+                    label, color = if (f) C.accentDark else C.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.verticalText(),
+                )
+            }
+        }
+    }
+}
+
+/** Lays a text out turned a quarter to the left, reading from bottom to top. */
+private fun Modifier.verticalText(): Modifier = this
+    .layout { measurable, constraints ->
+        val p = measurable.measure(Constraints(maxWidth = constraints.maxHeight, maxHeight = constraints.maxWidth))
+        layout(p.height, p.width) { p.place(-(p.width - p.height) / 2, (p.width - p.height) / 2) }
+    }
+    .rotate(-90f)
