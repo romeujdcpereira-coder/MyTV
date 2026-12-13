@@ -1,5 +1,9 @@
 package com.romeu.mytv.ui
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.background
 import com.romeu.mytv.tr
 import androidx.compose.foundation.layout.Arrangement
@@ -108,12 +112,22 @@ fun LiveScreen(vm: AppViewModel) {
         runCatching { firstChFocus.requestFocus() }.onFailure { runCatching { currentFocus.requestFocus() } }
     }
 
-    Row(Modifier.fillMaxSize().background(C.bg).padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    // Time of the last "left" press on the remote: the folded category rail only opens right after one,
+    // not when focus falls on it by itself (e.g. while the list folds away after choosing a category).
+    var lastLeft by remember { mutableStateOf(0L) }
+    Row(
+        Modifier.fillMaxSize().background(C.bg).padding(20.dp)
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.key == Key.DirectionLeft) lastLeft = System.currentTimeMillis()
+                false
+            },
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
         // ---- categories (folded) ----
         if (!groupsOpen) {
             FocusBox(
                 modifier = Modifier.width(58.dp).fillMaxHeight()
-                    .onFocusChanged { if (it.isFocused) groupsOpen = true },
+                    .onFocusChanged { if (it.isFocused && System.currentTimeMillis() - lastLeft < 400) groupsOpen = true },
                 onClick = { groupsOpen = true },
             ) { f ->
                 Column(
@@ -149,16 +163,16 @@ fun LiveScreen(vm: AppViewModel) {
                             vm.selectedGroup = g
                         },
                     ) { f ->
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             val icon = when (g) { GROUP_FAVORITES -> "♥ "; GROUP_ALL -> "☰ "; else -> "" }
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    icon + vm.groupLabel(g), color = if (f) C.accentDark else C.text, fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    icon + vm.groupLabel(g), color = if (f) C.accentDark else C.text, fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 2, lineHeight = 17.sp, overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     (if (isHidden) tr("Masquée · ") else "") + tr("%d chaînes", counts[g] ?: 0),
-                                    color = if (f) C.accentDark else C.muted, fontSize = 13.sp,
+                                    color = if (f) C.accentDark else C.muted, fontSize = 11.sp,
                                 )
                             }
                         }
@@ -256,8 +270,8 @@ fun LiveScreen(vm: AppViewModel) {
             }
             Spacer(Modifier.height(12.dp))
             vm.currentChannel?.let { ch ->
-                Text("${ch.number}  ${ch.name}", color = C.text, fontSize = 21.sp, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${ch.number}  ${ch.name}", color = C.text, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 2, lineHeight = 21.sp, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 EpgList(vm.epg)
             }
@@ -292,35 +306,35 @@ fun LiveScreen(vm: AppViewModel) {
 
 @Composable
 private fun Header(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = C.accent, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    Text(text, color = C.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
         modifier = modifier.padding(start = 4.dp))
 }
 
 @Composable
 fun ChannelRow(ch: Channel, focused: Boolean, fav: Boolean, onMore: (() -> Unit)? = null) {
-    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            ch.number.toString(), color = if (focused) C.accentDark else C.muted, fontSize = 14.sp,
-            modifier = Modifier.width(44.dp),
+            ch.number.toString(), color = if (focused) C.accentDark else C.muted, fontSize = 11.sp,
+            modifier = Modifier.width(34.dp),
         )
         Box(
-            Modifier.size(width = 52.dp, height = 34.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF)),
+            Modifier.size(width = 42.dp, height = 28.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x22FFFFFF)),
             contentAlignment = Alignment.Center,
         ) {
             if (ch.logo != null) {
                 AsyncImage(model = ch.logo, contentDescription = null, modifier = Modifier.fillMaxSize().padding(2.dp))
             }
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
-            ch.name, color = if (focused) C.accentDark else C.text, fontSize = 17.sp, fontWeight = FontWeight.Medium,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            ch.name, color = if (focused) C.accentDark else C.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            maxLines = 2, lineHeight = 16.sp, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
         if (fav) Text("♥", color = if (focused) C.accentDark else C.accent, fontSize = 16.sp)
         if (onMore != null) {
             // Touch shortcut to the options (the remote uses a long press on OK).
             Text(
-                "⋮", color = if (focused) C.accentDark else C.muted, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                "⋮", color = if (focused) C.accentDark else C.muted, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .pointerInput(Unit) { detectTapGestures(onTap = { onMore() }) }
                     .padding(horizontal = 10.dp, vertical = 2.dp),
@@ -344,16 +358,16 @@ fun EpgList(epg: List<EpgEntry>) {
         ) {
             Text(
                 "${hourFmt.format(Date(e.start))} – ${hourFmt.format(Date(e.end))}" + if (live) "  ·  " + tr("En cours") else "",
-                color = if (live) C.accent else C.muted, fontSize = 13.sp,
+                color = if (live) C.accent else C.muted, fontSize = 12.sp,
             )
-            Text(e.title, color = C.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(e.title, color = C.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (live) {
                 val p = ((now - e.start).toFloat() / (e.end - e.start).coerceAtLeast(1)).coerceIn(0f, 1f)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(progress = { p }, color = C.accent, trackColor = C.panel, modifier = Modifier.fillMaxWidth())
                 if (i == 0 && e.description.isNotBlank()) {
                     Spacer(Modifier.height(6.dp))
-                    Text(e.description, color = C.muted, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(e.description, color = C.muted, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
