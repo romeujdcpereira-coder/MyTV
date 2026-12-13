@@ -69,6 +69,15 @@ fun FullscreenScreen(vm: AppViewModel) {
     var toast by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<FsMenu?>(null) }
     val vpnBlocked = vpnGuard(vm)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Live pause: ticks every second so the delay shown stays current.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+    fun togglePause() {
+        if (!PlayerHolder.canPauseLive) return
+        if (PlayerHolder.pausedAt > 0) PlayerHolder.resume() else PlayerHolder.pause()
+        now = System.currentTimeMillis()
+    }
 
     fun showControls() {
         controls = true
@@ -114,6 +123,8 @@ fun FullscreenScreen(vm: AppViewModel) {
                     AndroidKeyEvent.KEYCODE_INFO -> showControls()
                     AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> showControls()
                     AndroidKeyEvent.KEYCODE_CAPTIONS -> menu = FsMenu.SUBTITLES
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AndroidKeyEvent.KEYCODE_MEDIA_PAUSE,
+                    AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> togglePause()
                     else -> return@onKeyEvent false
                 }
                 true
@@ -135,6 +146,19 @@ fun FullscreenScreen(vm: AppViewModel) {
                     Text(tr("Lecture impossible sur l'écran : ce flux n'est pas compatible Chromecast"), color = C.danger, fontSize = 15.sp)
                 }
             }
+        }
+
+        // Live pause indicator.
+        val behind = PlayerHolder.liveDelay(now)
+        if (PlayerHolder.canPauseLive && (PlayerHolder.pausedAt > 0 || behind >= 2000)) {
+            val s = behind / 1000
+            val txt = (if (PlayerHolder.pausedAt > 0) "⏸ " + tr("En pause") else "⏪ " + tr("Différé")) +
+                "  −%d:%02d".format(s / 60, s % 60)
+            Text(
+                txt, color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopStart).padding(24.dp)
+                    .background(C.bg.copy(alpha = 0.85f), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+            )
         }
 
         toast?.let {
@@ -193,7 +217,15 @@ fun FullscreenScreen(vm: AppViewModel) {
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    PillButton(tr("◀ Précédente"), focusRequester = controlsFocus) { activity++; vm.zap(-1) }
+                    if (PlayerHolder.canPauseLive) {
+                        PillButton(if (PlayerHolder.pausedAt > 0) "▶ " + tr("Reprendre") else "⏸ " + tr("Pause"), focusRequester = controlsFocus) {
+                            activity++; togglePause()
+                        }
+                        if (PlayerHolder.pausedAt > 0 || PlayerHolder.liveDelay(now) >= 2000) {
+                            PillButton("⏭ " + tr("Direct")) { activity++; PlayerHolder.goLive(ctx) }
+                        }
+                    }
+                    PillButton(tr("◀ Précédente"), focusRequester = if (PlayerHolder.canPauseLive) null else controlsFocus) { activity++; vm.zap(-1) }
                     PillButton(tr("Suivante ▶")) { activity++; vm.zap(1) }
                     PillButton(tr("Sous-titres")) { menu = FsMenu.SUBTITLES }
                     PillButton(tr("Audio")) { menu = FsMenu.AUDIO }

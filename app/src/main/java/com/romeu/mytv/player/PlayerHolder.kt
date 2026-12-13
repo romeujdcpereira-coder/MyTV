@@ -3,6 +3,7 @@
 package com.romeu.mytv.player
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import okhttp3.OkHttpClient
 
@@ -53,6 +55,19 @@ object PlayerHolder {
         private set
     val isVlc get() = engine == "vlc" || fallbackVlc
     private var appContext: Context? = null
+
+    /** Live pause (time shift): the channel is recorded to a temporary file while it is watched. */
+    var timeShiftEnabled = true
+    private var timeShifted = false
+    /** When the live channel was paused (0 = not paused). */
+    var pausedAt by mutableStateOf(0L)
+        private set
+    /** How far behind live the picture is, from earlier pauses (ms). */
+    var delayMs by mutableStateOf(0L)
+        private set
+    val canPauseLive get() = timeShifted && !isVlc
+    /** Delay behind live right now, counting a pause in progress. */
+    fun liveDelay(now: Long = System.currentTimeMillis()): Long = delayMs + if (pausedAt > 0) now - pausedAt else 0L
 
     /** Called when a film or episode reaches its end. */
     var onEnded: (() -> Unit)? = null
@@ -93,6 +108,11 @@ object PlayerHolder {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && timeShifted) {
+                    // End of the recording (disk budget used, or the stream stopped): back to live.
+                    appContext?.let { ctx -> currentUrl?.let { u -> currentUrl = null; playLive(ctx, u) } }
+                    return
+                }
                 if (state == Player.STATE_ENDED) onEnded?.invoke()
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) error = null
@@ -100,6 +120,15 @@ object PlayerHolder {
 
             override fun onPlayerError(e: PlaybackException) {
                 val url = currentUrl
+                if (timeShifted) {
+                    // Recording failed: play the channel directly, without live pause.
+                    endTimeShift()
+                    if (url != null) {
+                        p.setMediaItem(item(url, forceHls = false))
+                        p.prepare()
+                        return
+                    }
+                }
                 when {
                     e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> {
                         p.seekToDefaultPosition()
@@ -149,8 +178,52 @@ object PlayerHolder {
         return b.build()
     }
 
+    private fun endTimeShift() {
+        if (timeShifted) TimeShift.stop()
+        timeShifted = false
+        pausedAt = 0L
+        delayMs = 0L
+    }
+
+    /** Plays a live channel; with live pause, through a temporary recording. */
+    fun playLive(context: Context, url: String) {
+        leaveFallback(url)
+        if (isVlc) {
+            endTimeShift()
+            if (url == VlcEngine.currentUrl && error == null) { VlcEngine.resume(); return }
+            VlcEngine.play(context, url, 0)
+            return
+        }
+        val p = get(context)
+        if (url == currentUrl && p.playbackState != Player.STATE_IDLE && error == null) {
+            resume()
+            return
+        }
+        endTimeShift()
+        currentUrl = url
+        triedHls = false
+        error = null
+        if (timeShiftEnabled && TimeShift.supports(url)) {
+            val f = TimeShift.start(context.applicationContext, http ?: OkHttpClient(), url)
+            timeShifted = true
+            p.setMediaSource(ProgressiveMediaSource.Factory(TimeShift.Factory()).createMediaSource(MediaItem.fromUri(Uri.fromFile(f))))
+        } else {
+            p.setMediaItem(item(url, forceHls = false))
+        }
+        p.prepare()
+        p.playWhenReady = true
+    }
+
+    /** Jumps back to live after a pause. */
+    fun goLive(context: Context) {
+        val u = currentUrl ?: return
+        currentUrl = null
+        playLive(context, u)
+    }
+
     fun play(context: Context, url: String) {
         leaveFallback(url)
+        if (url != currentUrl) endTimeShift()
         if (isVlc) {
             if (url == VlcEngine.currentUrl && error == null) { VlcEngine.resume(); return }
             VlcEngine.play(context, url, 0)
@@ -172,6 +245,7 @@ object PlayerHolder {
     /** Starts a film/episode, optionally from a saved position. */
     fun playAt(context: Context, url: String, positionMs: Long) {
         leaveFallback(url)
+        endTimeShift()
         if (isVlc) {
             VlcEngine.play(context, url, positionMs)
             return
@@ -186,15 +260,21 @@ object PlayerHolder {
     }
 
     fun pause() {
+        if (timeShifted && pausedAt == 0L) pausedAt = System.currentTimeMillis()
         if (isVlc) VlcEngine.pause() else player?.playWhenReady = false
     }
 
     fun resume() {
+        if (pausedAt > 0L) {
+            delayMs += System.currentTimeMillis() - pausedAt
+            pausedAt = 0L
+        }
         if (isVlc) VlcEngine.resume() else player?.playWhenReady = true
     }
 
     fun stop() {
         player?.stop()
+        endTimeShift()
         currentUrl = null
         VlcEngine.stop()
         fallbackVlc = false

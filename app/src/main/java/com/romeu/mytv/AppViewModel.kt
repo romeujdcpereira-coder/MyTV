@@ -161,6 +161,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         PlayerHolder.init(repo.http)
+        com.romeu.mytv.player.TimeShift.cleanUp(app)
         repo.onPlaylistFixed = { fixed ->
             viewModelScope.launch {
                 playlists = playlists.map { if (it.id == fixed.id) fixed else it }
@@ -577,13 +578,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (CastManager.device != null) {
             CastManager.follow(ch.name, castUrl(ch))
         } else {
-            PlayerHolder.play(getApplication<Application>(), ch.url)
+            PlayerHolder.playLive(getApplication<Application>(), ch.url)
         }
         loadEpg(ch)
     }
 
     fun replayCurrent() {
-        currentChannel?.let { PlayerHolder.play(getApplication<Application>(), it.url) }
+        currentChannel?.let { PlayerHolder.playLive(getApplication<Application>(), it.url) }
     }
 
     /** Moves to the previous (-1) or next (+1) channel of the selected category. */
@@ -680,7 +681,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Full screen for a live channel. */
     fun watchFullscreen(ch: Channel) {
-        if (currentChannel?.key != ch.key) play(ch) else PlayerHolder.play(getApplication<Application>(), ch.url)
+        if (currentChannel?.key != ch.key) play(ch) else PlayerHolder.playLive(getApplication<Application>(), ch.url)
         push(Screen.Fullscreen)
     }
 
