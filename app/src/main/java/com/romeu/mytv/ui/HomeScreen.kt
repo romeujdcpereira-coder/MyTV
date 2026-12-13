@@ -62,6 +62,14 @@ fun HomeScreen(vm: AppViewModel) {
     val content = vm.content
 
     BoxWithConstraints(Modifier.fillMaxSize().background(C.bg)) {
+        // Build version, bottom right.
+        val version = remember {
+            runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+        }
+        Text(
+            "v$version", color = C.muted, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 10.dp),
+        )
         // Phones in landscape are short: shrink everything so the whole screen fits.
         val compact = maxHeight < 560.dp
         val tileW: Dp = if (compact) 165.dp else 230.dp
