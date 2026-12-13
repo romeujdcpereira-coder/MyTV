@@ -1,5 +1,11 @@
 package com.romeu.mytv.ui
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,17 +70,36 @@ private const val FAV = "\u0000fav"
 /** A poster in the grid, either a film or a series. */
 private data class Card(val key: String, val name: String, val poster: String?, val group: String, val badge: String?, val added: Long)
 
+/** What the Films / Séries screens looked like when left, so coming back from a detail page lands in the same place. */
+private class VodBrowseMemory {
+    var group: String = ALL
+    var query: String = ""
+    var sort: Int = 0
+    var index: Int = 0
+    var offset: Int = 0
+    var lastKey: String? = null
+}
+private val vodMemory = mutableMapOf<String, VodBrowseMemory>()
+
 private enum class VodSort(val label: String) { PROVIDER("Ordre du fournisseur"), RECENT("Récents"), ALPHA("De A à Z") }
 
 @Composable
 fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
     LaunchedEffect(Unit) { vm.loadVod(force = false) }
     val v = vm.vod
-    var group by remember { mutableStateOf(ALL) }
-    var query by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(VodSort.PROVIDER) }
+    val mem = remember(series) { vodMemory.getOrPut(if (series) "s" else "m") { VodBrowseMemory() } }
+    var group by remember { mutableStateOf(mem.group) }
+    var query by remember { mutableStateOf(mem.query) }
+    var sort by remember { mutableStateOf(VodSort.values()[mem.sort]) }
+    SideEffect { mem.group = group; mem.query = query; mem.sort = sort.ordinal }
     var menuFor by remember { mutableStateOf<Card?>(null) }
     val firstFocus = remember { FocusRequester() }
+    val lastFocus = remember { FocusRequester() }
+    val gridState = rememberLazyGridState(mem.index, mem.offset)
+    val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        onDispose { mem.index = gridState.firstVisibleItemIndex; mem.offset = gridState.firstVisibleItemScrollOffset }
+    }
 
     val cards: List<Card> = remember(v, series) {
         if (v == null) emptyList()
@@ -104,6 +129,7 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
 
     fun open(c: Card) {
         val vv = vm.vod ?: return
+        mem.lastKey = c.key
         if (series) vv.series.firstOrNull { it.key == c.key }?.let { vm.push(Screen.SeriesDetail(it)) }
         else vv.movies.firstOrNull { it.key == c.key }?.let { vm.push(Screen.MovieDetail(it)) }
     }
@@ -122,7 +148,7 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
                         modifier = Modifier.fillMaxWidth(),
                         selected = g == group && query.isBlank(),
                         focusRequester = if (g == ALL) firstFocus else null,
-                        onClick = { group = g; query = "" },
+                        onClick = { group = g; query = ""; mem.lastKey = null; scope.launch { gridState.scrollToItem(0) } },
                     ) { f ->
                         val label = when (g) { FAV -> "♥ " + tr("Favoris"); ALL -> "☰ " + tr("Tout"); else -> g }
                         val count = when (g) {
@@ -179,18 +205,25 @@ fun VodBrowseScreen(vm: AppViewModel, series: Boolean) {
                     columns = GridCells.Adaptive(if (vm.bigPosters) 170.dp else 120.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(shown, key = { it.key }) { c ->
                         PosterCard(c.name, c.poster, c.badge, fav = c.key in vm.vodFavorites,
                             progress = if (series) 0f else progressOf(vm, c.key),
+                            focusRequester = if (c.key == mem.lastKey) lastFocus else null,
                             onLongClick = { menuFor = c }, onClick = { open(c) })
                     }
                 }
             }
         }
     }
-    AutoFocus(firstFocus, key = v != null)
+    // Back from a detail page: the remote goes back to the poster that was opened; otherwise to the categories.
+    LaunchedEffect(v != null) {
+        delay(120)
+        val back = mem.lastKey != null && runCatching { lastFocus.requestFocus() }.isSuccess
+        if (!back) runCatching { firstFocus.requestFocus() }
+    }
 
     menuFor?.let { c ->
         val fav = c.key in vm.vodFavorites
@@ -218,10 +251,12 @@ private fun PosterCard(
     badge: String?,
     fav: Boolean,
     progress: Float,
+    focusRequester: FocusRequester? = null,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
 ) {
-    FocusBox(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), onLongClick = onLongClick, onClick = onClick) { f ->
+    FocusBox(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusRequester = focusRequester,
+        onLongClick = onLongClick, onClick = onClick) { f ->
         Column(Modifier.padding(6.dp)) {
             Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(C.panel2)) {
                 if (poster != null) {
