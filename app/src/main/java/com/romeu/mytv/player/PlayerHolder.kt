@@ -113,9 +113,26 @@ object PlayerHolder {
                     appContext?.let { ctx -> currentUrl?.let { u -> currentUrl = null; playLive(ctx, u) } }
                     return
                 }
-                if (state == Player.STATE_ENDED) onEnded?.invoke()
+                if (state == Player.STATE_ENDED) {
+                    endOrReconnect(p.currentPosition, p.duration)
+                    return
+                }
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) error = null
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                // Sound in a format the box can't decode (AC3, E-AC3, DTS…): MyTV's engine would play
+                // the picture silently, so hand the video to VLC, which decodes every audio format.
+                val audio = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
+                val url = currentUrl
+                if (audio.isNotEmpty() && audio.none { it.isSupported } && url != null && appContext != null && !fallbackVlc && !timeShifted) {
+                    val pos = if (p.duration > 0) p.currentPosition.coerceAtLeast(0) else 0L
+                    p.stop()
+                    buffering = true
+                    fallbackVlc = true
+                    VlcEngine.play(appContext!!, url, pos)
+                }
             }
 
             override fun onPlayerError(e: PlaybackException) {
@@ -154,6 +171,27 @@ object PlayerHolder {
         })
         player = p
         return p
+    }
+
+    private var reconnects = 0
+    private var reconnectUrl: String? = null
+
+    /**
+     * The player says the video is over. Providers often cut the connection before the real end:
+     * when more than 2 minutes are left, reconnect at the same spot instead of moving on.
+     */
+    fun endOrReconnect(posMs: Long, durMs: Long) {
+        val url = if (isVlc) VlcEngine.currentUrl else currentUrl
+        if (url != reconnectUrl) { reconnectUrl = url; reconnects = 0 }
+        val ctx = appContext
+        if (url != null && ctx != null && durMs > 0 && posMs in 1 until durMs - 120_000 && reconnects < 8) {
+            reconnects++
+            buffering = true
+            if (isVlc) VlcEngine.play(ctx, url, posMs)
+            else player?.let { it.setMediaItem(item(url, forceHls = false), posMs); it.prepare(); it.playWhenReady = true }
+            return
+        }
+        onEnded?.invoke()
     }
 
     private val videoExtensions = listOf(".m3u8", ".mpd", ".ts", ".mp4", ".mkv", ".avi", ".mov", ".webm", ".flv", ".m4v", ".mpg", ".mpeg", ".wmv")

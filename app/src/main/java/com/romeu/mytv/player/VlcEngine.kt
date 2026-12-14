@@ -49,14 +49,21 @@ object VlcEngine {
                     PlayerHolder.buffering = false
                     PlayerHolder.error = "Lecture impossible avec VLC"
                 }
-                MediaPlayer.Event.EndReached -> PlayerHolder.onEnded?.invoke()
+                MediaPlayer.Event.TimeChanged -> lastTime = ev.timeChanged
+                MediaPlayer.Event.LengthChanged -> if (ev.lengthChanged > 0) lastLength = ev.lengthChanged
+                MediaPlayer.Event.EndReached -> PlayerHolder.endOrReconnect(lastTime, lastLength)
             }
         }
         mp = p
         return p
     }
 
+    @Volatile private var lastTime = 0L
+    @Volatile private var lastLength = 0L
+
     fun play(ctx: Context, url: String, startMs: Long) {
+        if (url != currentUrl) lastLength = 0L
+        lastTime = startMs
         val p = player(ctx)
         val l = lib ?: return
         currentUrl = url
