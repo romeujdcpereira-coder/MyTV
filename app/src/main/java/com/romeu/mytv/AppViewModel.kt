@@ -175,6 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         PlayerHolder.tunnelingWanted = store.tunneling
         PlayerHolder.engine = store.engine
         checkUpdate(silent = true)
+        addPresetListIfNeeded()
         addStarterListIfNeeded()
         val pl = playlists
         val cur = pl.firstOrNull { it.id == store.currentPlaylistId } ?: pl.firstOrNull()
@@ -185,6 +186,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backStack += Screen.Home
             openPlaylist(cur, navigate = false)
         }
+    }
+
+    /** Personal build: adds the built-in Xtream account once (it can be deleted afterwards). */
+    private fun addPresetListIfNeeded() {
+        val b = com.romeu.mytv.BuildConfig.PRESET_SERVER
+        if (b.isEmpty() || store.presetAdded) return
+        val p = Playlist(
+            id = "preset-xtream",
+            name = "Ma liste",
+            type = com.romeu.mytv.data.SourceType.XTREAM,
+            server = b,
+            username = com.romeu.mytv.BuildConfig.PRESET_USER,
+            password = com.romeu.mytv.BuildConfig.PRESET_PASS,
+        )
+        playlists = listOf(p) + playlists.filterNot { it.id == p.id }
+        store.playlists = playlists
+        store.currentPlaylistId = p.id
+        store.presetAdded = true
+        store.starterAdded = true
     }
 
     /**

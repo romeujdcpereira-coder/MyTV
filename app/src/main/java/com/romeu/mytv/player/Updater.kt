@@ -14,8 +14,13 @@ import java.io.File
 
 /** Checks GitHub Releases for a newer MyTV and installs it. */
 object Updater {
-    private const val API = "https://api.github.com/repos/romeujdcpereira-coder/MyTV/releases/latest"
-    private const val APK = "https://github.com/romeujdcpereira-coder/MyTV/releases/latest/download/MyTV.apk"
+    private val API = "https://api.github.com/repos/${com.romeu.mytv.BuildConfig.UPDATE_REPO}/releases/latest"
+    private val TOKEN = com.romeu.mytv.BuildConfig.UPDATE_TOKEN
+    /** Address of the APK in the latest release (private repos are read through the API). */
+    @Volatile private var apkUrl: String? = null
+
+    private fun Request.Builder.auth(): Request.Builder =
+        if (TOKEN.isNotEmpty()) header("Authorization", "Bearer $TOKEN") else this
 
     fun installedCode(ctx: Context): Long = try {
         PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0))
@@ -32,10 +37,14 @@ object Updater {
     /** Latest published build number (the N of v1.0.N), or null if GitHub can't be reached. */
     suspend fun latestCode(http: OkHttpClient): Long? = withContext(Dispatchers.IO) {
         try {
-            val req = Request.Builder().url(API).header("Accept", "application/vnd.github+json").build()
+            val req = Request.Builder().url(API).header("Accept", "application/vnd.github+json").auth().build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
                 val json = JsonParser.parseString(resp.body?.string() ?: return@withContext null) as? JsonObject
+                apkUrl = json?.getAsJsonArray("assets")
+                    ?.map { it.asJsonObject }
+                    ?.firstOrNull { it.get("name")?.asString?.endsWith(".apk") == true }
+                    ?.get("url")?.asString
                 json?.get("tag_name")?.asString?.substringAfterLast('.')?.toLongOrNull()
             }
         } catch (e: Exception) {
@@ -47,7 +56,8 @@ object Updater {
         withContext(Dispatchers.IO) {
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
             val file = File(dir, "MyTV.apk")
-            val req = Request.Builder().url(APK).build()
+            val url = apkUrl ?: run { latestCode(http); apkUrl } ?: throw IllegalStateException("APK introuvable")
+            val req = Request.Builder().url(url).header("Accept", "application/octet-stream").auth().build()
             http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 val body = resp.body ?: throw IllegalStateException("empty")

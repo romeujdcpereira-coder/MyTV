@@ -12,6 +12,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      PERSO_ON: ${{ secrets.PERSO_TOKEN != '' && secrets.PRESET_SERVER != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -58,6 +60,32 @@ jobs:
           name: MyTV 1.0.${{ github.run_number }}${{ env.KEY_NOTE }}
           make_latest: true
           files: MyTV.apk
+
+      # Personal build with the built-in Xtream list, published only to the private repo.
+      - name: Build personal APK
+        if: ${{ env.PERSO_ON == 'true' }}
+        shell: bash
+        env:
+          PRESET_SERVER: ${{ secrets.PRESET_SERVER }}
+          PRESET_USER: ${{ secrets.PRESET_USER }}
+          PRESET_PASS: ${{ secrets.PRESET_PASS }}
+          UPDATE_REPO: romeujdcpereira-coder/MyTV-perso
+          UPDATE_TOKEN: ${{ secrets.PERSO_TOKEN }}
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon 2>&1 | tee -a build.log
+          cp app/build/outputs/apk/release/app-release.apk MyTV-perso.apk
+
+      - name: Publish personal release
+        if: ${{ env.PERSO_ON == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: romeujdcpereira-coder/MyTV-perso
+          token: ${{ secrets.PERSO_TOKEN }}
+          tag_name: v1.0.${{ github.run_number }}
+          name: MyTV perso 1.0.${{ github.run_number }}
+          make_latest: true
+          files: MyTV-perso.apk
 
       - name: Report failure
         if: failure()

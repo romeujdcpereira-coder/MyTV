@@ -19,6 +19,14 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+        // Personal build: CI fills these from secrets; the public build leaves them empty.
+        fun cfg(name: String, default: String = "") =
+            "\"" + (System.getenv(name) ?: default).replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        buildConfigField("String", "PRESET_SERVER", cfg("PRESET_SERVER"))
+        buildConfigField("String", "PRESET_USER", cfg("PRESET_USER"))
+        buildConfigField("String", "PRESET_PASS", cfg("PRESET_PASS"))
+        buildConfigField("String", "UPDATE_REPO", cfg("UPDATE_REPO", "romeujdcpereira-coder/MyTV"))
+        buildConfigField("String", "UPDATE_TOKEN", cfg("UPDATE_TOKEN"))
     }
 
     // The signing key never lives in the repo: CI writes it from a GitHub secret.
@@ -48,6 +56,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
