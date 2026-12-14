@@ -96,6 +96,7 @@ fun LiveScreen(vm: AppViewModel) {
     val currentFocus = remember { FocusRequester() }
     val firstChFocus = remember { FocusRequester() }
     var groupMenu by remember { mutableStateOf<String?>(null) }
+    var countryMenu by remember { mutableStateOf<String?>(null) }
     var channelMenu by remember { mutableStateOf<Channel?>(null) }
     var focusChannelsAfterGroupClick by remember { mutableStateOf(false) }
     var refocusChannels by remember { mutableStateOf(0) }
@@ -147,13 +148,19 @@ fun LiveScreen(vm: AppViewModel) {
         if (level > 0) {
             DrawerTab("1", tr("Pays") + " · " + countryName(country), { level = 0 }, { openOnLeft(0) })
         } else Column(Modifier.weight(0.22f).fillMaxHeight()) {
-            Header(tr("Pays"), Modifier.padding(bottom = 6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                Header(tr("Pays"), Modifier.weight(1f))
+                PillButton("⚙ " + tr("Gérer"), small = true) { vm.push(Screen.ManageGroups("live")) }
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
                 itemsIndexed(countries, key = { _, c -> c }) { _, c ->
                     val n = if (c in SPECIAL) counts[c] ?: 0 else groups.count { it !in SPECIAL && countryOf(it) == c }
+                    val cHidden = c !in SPECIAL && vm.isCountryHidden(c)
                     FocusBox(
                         modifier = Modifier.fillMaxWidth(),
                         selected = c == country,
+                        dimmed = cHidden,
+                        onLongClick = if (c in SPECIAL) null else ({ countryMenu = c }),
                         focusRequester = if (c == country) countryFocus else null,
                         onClick = {
                             country = c
@@ -173,10 +180,19 @@ fun LiveScreen(vm: AppViewModel) {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                if (c in SPECIAL) tr("%d chaînes", n) else tr("%d listes", n),
+                                (if (cHidden) tr("Masqué · ") else "") + if (c in SPECIAL) tr("%d chaînes", n) else tr("%d listes", n),
                                 color = if (f) C.accentDark else C.muted, fontSize = 13.sp,
                             )
                         }
+                    }
+                }
+                item(key = "toggle-hidden-c") {
+                    FocusBox(modifier = Modifier.fillMaxWidth(), onClick = { vm.showHidden = !vm.showHidden }) { f ->
+                        Text(
+                            if (vm.showHidden) tr("Cacher les éléments masqués") else tr("Voir les éléments masqués"),
+                            color = if (f) C.accentDark else C.muted, fontSize = 15.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        )
                     }
                 }
             }
@@ -325,6 +341,14 @@ fun LiveScreen(vm: AppViewModel) {
         }
     }
 
+    countryMenu?.let { c ->
+        val hidden = vm.isCountryHidden(c)
+        MenuDialog(
+            title = countryName(c),
+            items = listOf(MenuItem(if (hidden) tr("Afficher le pays") else tr("Masquer le pays")) { vm.setCountryHidden(c, !hidden) }),
+            onDismiss = { countryMenu = null },
+        )
+    }
     groupMenu?.let { g ->
         val hidden = g in vm.hiddenGroups
         MenuDialog(

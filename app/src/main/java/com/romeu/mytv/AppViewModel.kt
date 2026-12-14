@@ -582,6 +582,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (g == selectedGroup && !showHidden) selectedGroup = GROUP_ALL
     }
 
+    /** Hides or shows every list of a country at once. */
+    fun setCountryHidden(country: String, hidden: Boolean) {
+        val p = current ?: return
+        val all = content?.groups?.filter { com.romeu.mytv.ui.countryOf(it) == country }?.toSet() ?: return
+        hiddenGroups = if (hidden) hiddenGroups + all else hiddenGroups - all
+        store.setHiddenGroups(p.id, hiddenGroups)
+        if (hidden && selectedGroup in all && !showHidden) selectedGroup = GROUP_ALL
+    }
+
+    /** True when every list of the country is hidden. */
+    fun isCountryHidden(country: String): Boolean {
+        val all = content?.groups?.filter { com.romeu.mytv.ui.countryOf(it) == country } ?: return false
+        return all.isNotEmpty() && all.all { it in hiddenGroups }
+    }
+
     fun unhideAll() {
         val p = current ?: return
         hiddenChannels = emptySet()

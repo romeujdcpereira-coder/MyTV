@@ -53,7 +53,7 @@ fun ManageGroupsScreen(vm: AppViewModel, kind: String) {
             color = C.text, fontSize = 26.sp, fontWeight = FontWeight.Bold,
         )
         Text(
-            tr("Masque les catégories inutiles et range-les dans ton ordre avec ▲ ▼."),
+            (if (live) tr("Masque un pays entier ou une liste, et range les listes avec ▲ ▼.") else tr("Masque les catégories inutiles et range-les dans ton ordre avec ▲ ▼.")),
             color = C.muted, fontSize = 14.sp,
         )
         Spacer(Modifier.height(10.dp))
@@ -66,6 +66,23 @@ fun ManageGroupsScreen(vm: AppViewModel, kind: String) {
         }
         Spacer(Modifier.height(12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+            if (live) item(key = "countries") {
+                val countries = vm.content?.groups?.map { countryOf(it) }?.distinct() ?: emptyList()
+                Column {
+                    Text(tr("Pays entiers"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        countries.forEach { c ->
+                            val h = vm.isCountryHidden(c)
+                            PillButton((if (h) "✗ " else "✓ ") + countryName(c), small = true, selected = !h) {
+                                vm.setCountryHidden(c, !h)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(tr("Listes"), color = C.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             itemsIndexed(groups, key = { _, g -> g }) { i, g ->
                 val hidden = g in hiddenSet
                 Row(
