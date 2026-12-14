@@ -15,6 +15,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 
 /**
  * Pause on live TV, like a TV box: the live stream is recorded into a temporary file while the
@@ -105,6 +108,63 @@ object TimeShift {
         file = null
         written = 0
         finished = true
+    }
+
+    // ---- local server, so VLC can read the recording too ----
+    private var server: ServerSocket? = null
+
+    /** Address of the recording on the box's own little server (for VLC). */
+    @Synchronized
+    fun httpUrl(): String {
+        val srv = server ?: ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).also { sv ->
+            server = sv
+            Thread({
+                while (true) {
+                    val sock = try { sv.accept() } catch (e: IOException) { break }
+                    Thread({ serve(sock) }, "mytv-timeshift-http").apply { isDaemon = true; start() }
+                }
+            }, "mytv-timeshift-server").apply { isDaemon = true; start() }
+        }
+        return "http://127.0.0.1:${srv.localPort}/live-$session.ts"
+    }
+
+    private fun serve(sock: Socket) {
+        val id = session
+        try {
+            sock.use { s ->
+                val input = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                var from = 0L
+                while (true) {
+                    val line = input.readLine() ?: break
+                    if (line.isEmpty()) break
+                    if (line.startsWith("Range:", ignoreCase = true)) {
+                        from = line.substringAfter("bytes=").substringBefore('-').trim().toLongOrNull() ?: 0L
+                    }
+                }
+                val out = s.getOutputStream()
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n".toByteArray())
+                val f = file ?: return
+                RandomAccessFile(f, "r").use { r ->
+                    val buf = ByteArray(64 * 1024)
+                    var pos = from
+                    while (session == id) {
+                        if (pos >= written) {
+                            if (finished || failure != null) break
+                            Thread.sleep(25)
+                            continue
+                        }
+                        r.seek(pos)
+                        val n = r.read(buf, 0, minOf(buf.size.toLong(), written - pos).toInt())
+                        if (n < 0) break
+                        out.write(buf, 0, n) // blocks while the player is paused: the recording goes on
+                        pos += n
+                    }
+                    out.flush()
+                }
+            }
+        } catch (e: Exception) {
+            // Player closed the connection (channel change, stop): nothing to do.
+        }
     }
 
     /** Reads the file being recorded, waiting for new bytes when the reader catches up with the live edge. */

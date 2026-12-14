@@ -65,7 +65,7 @@ object PlayerHolder {
     /** How far behind live the picture is, from earlier pauses (ms). */
     var delayMs by mutableStateOf(0L)
         private set
-    val canPauseLive get() = timeShifted && !isVlc
+    val canPauseLive get() = timeShifted
     /** Delay behind live right now, counting a pause in progress. */
     fun liveDelay(now: Long = System.currentTimeMillis()): Long = delayMs + if (pausedAt > 0) now - pausedAt else 0L
 
@@ -126,12 +126,14 @@ object PlayerHolder {
                 // the picture silently, so hand the video to VLC, which decodes every audio format.
                 val audio = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }
                 val url = currentUrl
-                if (audio.isNotEmpty() && audio.none { it.isSupported } && url != null && appContext != null && !fallbackVlc && !timeShifted) {
+                if (audio.isNotEmpty() && audio.none { it.isSupported } && url != null && appContext != null && !fallbackVlc) {
                     val pos = if (p.duration > 0) p.currentPosition.coerceAtLeast(0) else 0L
                     p.stop()
                     buffering = true
                     fallbackVlc = true
-                    VlcEngine.play(appContext!!, url, pos)
+                    // Live with pause: VLC goes on reading the same recording.
+                    if (timeShifted) VlcEngine.play(appContext!!, TimeShift.httpUrl(), 0)
+                    else VlcEngine.play(appContext!!, url, pos)
                 }
             }
 
@@ -181,6 +183,7 @@ object PlayerHolder {
      * when more than 2 minutes are left, reconnect at the same spot instead of moving on.
      */
     fun endOrReconnect(posMs: Long, durMs: Long) {
+        if (timeShifted) { appContext?.let { goLive(it) }; return }
         val url = if (isVlc) VlcEngine.currentUrl else currentUrl
         if (url != reconnectUrl) { reconnectUrl = url; reconnects = 0 }
         val ctx = appContext
@@ -225,29 +228,42 @@ object PlayerHolder {
 
     /** Plays a live channel; with live pause, through a temporary recording. */
     fun playLive(context: Context, url: String) {
+        // Same channel, still recording: just carry on.
+        if (url == currentUrl && timeShifted && error == null) { resume(); return }
         leaveFallback(url)
-        if (isVlc) {
-            endTimeShift()
-            if (url == VlcEngine.currentUrl && error == null) { VlcEngine.resume(); return }
-            VlcEngine.play(context, url, 0)
-            return
-        }
-        val p = get(context)
-        if (url == currentUrl && p.playbackState != Player.STATE_IDLE && error == null) {
-            resume()
-            return
+        val useShift = timeShiftEnabled && TimeShift.supports(url)
+        if (!useShift) {
+            if (isVlc) {
+                endTimeShift()
+                if (url == VlcEngine.currentUrl && error == null) { VlcEngine.resume(); return }
+                currentUrl = url
+                VlcEngine.play(context, url, 0)
+                return
+            }
+            val p0 = get(context)
+            if (url == currentUrl && p0.playbackState != Player.STATE_IDLE && error == null) { resume(); return }
         }
         endTimeShift()
         currentUrl = url
         triedHls = false
         error = null
-        if (timeShiftEnabled && TimeShift.supports(url)) {
+        if (useShift) {
             val f = TimeShift.start(context.applicationContext, http ?: OkHttpClient(), url)
             timeShifted = true
+            if (isVlc) {
+                // VLC reads the recording through a small local server, so it can pause too.
+                player?.stop()
+                VlcEngine.play(context, TimeShift.httpUrl(), 0)
+                return
+            }
+            val p = get(context)
             p.setMediaSource(ProgressiveMediaSource.Factory(TimeShift.Factory()).createMediaSource(MediaItem.fromUri(Uri.fromFile(f))))
-        } else {
-            p.setMediaItem(item(url, forceHls = false))
+            p.prepare()
+            p.playWhenReady = true
+            return
         }
+        val p = get(context)
+        p.setMediaItem(item(url, forceHls = false))
         p.prepare()
         p.playWhenReady = true
     }
