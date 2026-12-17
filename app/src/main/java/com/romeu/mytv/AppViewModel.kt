@@ -11,6 +11,7 @@ import com.romeu.mytv.data.Channel
 import com.romeu.mytv.data.EpgEntry
 import com.romeu.mytv.data.LiveContent
 import com.romeu.mytv.data.Playlist
+import com.romeu.mytv.data.PtGuide
 import com.romeu.mytv.data.Repository
 import com.romeu.mytv.data.SortMode
 import com.romeu.mytv.player.CastManager
@@ -314,6 +315,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val c = repo.load(p, force)
                 applyContent(c)
+                prepareGuide()
                 maybeAutoplay()
             } catch (e: Exception) {
                 loadError = e.message ?: "Impossible de charger la liste"
@@ -514,29 +516,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ----- full TV guide -----
+    private var guideAgain = false
+
     fun loadGuide(force: Boolean) {
         val p = current ?: return
         val c = content ?: return
         if (guideLoading) return
-        if (guide != null && !force) return
+        val g = guide
+        if (g != null && !force && System.currentTimeMillis() - g.fetchedAt < 12 * 3600 * 1000L) return
         guideLoading = true
         guideError = null
         viewModelScope.launch {
             try {
-                guide = repo.loadGuide(p, c, force)
+                val loaded = repo.loadGuide(p, c, force)
+                if (current?.id != p.id) return@launch
+                guide = loaded
+                // The channel being watched may have been waiting for this guide.
+                if (epg.isEmpty() && epgJob?.isActive != true) currentChannel?.let { epg = nextProgrammes(it) }
             } catch (e: Exception) {
                 guideError = e.message ?: "?"
             } finally {
                 guideLoading = false
+                if (guideAgain) {
+                    guideAgain = false
+                    guide = null
+                    loadGuide(force = true)
+                }
             }
         }
     }
 
     fun programmesFor(ch: Channel): List<EpgEntry> {
         val g = guide?.programmes ?: return emptyList()
-        val id = ch.epgId?.trim()?.lowercase()
-        if (id != null) g[id]?.takeIf { it.isNotEmpty() }?.let { return it }
-        return g["n:" + com.romeu.mytv.data.XmltvParser.norm(ch.name)] ?: emptyList()
+        val lists = ArrayList<List<EpgEntry>>()
+        ch.epgId?.trim()?.lowercase()?.let { id -> g[id]?.let { lists += it } }
+        if (PtGuide.isPt(ch)) PtGuide.keys(ch).forEach { k -> g[PtGuide.PREFIX + k]?.let { lists += it } }
+        g["n:" + com.romeu.mytv.data.XmltvParser.norm(ch.name)]?.let { lists += it }
+        val now = System.currentTimeMillis()
+        return lists.firstOrNull { l -> l.any { it.end > now } } ?: lists.firstOrNull() ?: emptyList()
+    }
+
+    private fun nextProgrammes(ch: Channel) = programmesFor(ch).filter { it.end > System.currentTimeMillis() }.take(4)
+
+    // ----- built-in Portuguese guide -----
+    fun hasPtChannels(): Boolean = content?.channels?.any { PtGuide.isPt(it) } == true
+    fun ptGuideOn(): Boolean = current?.let { store.ptGuide(it.id) } == true
+    /** Portuguese channels that have programmes right now. */
+    fun ptGuideCount(): Int =
+        if (guide == null) 0 else content?.channels?.count { PtGuide.isPt(it) && programmesFor(it).isNotEmpty() } ?: 0
+    fun togglePtGuide() {
+        val p = current ?: return
+        guideAgain = guideLoading // a download in progress still follows the old setting
+        store.setPtGuide(p.id, !store.ptGuide(p.id))
+        guide = null
+        repo.dropGuide(p.id)
+        loadGuide(force = true)
+    }
+
+    /** Prepares the added guides in the background, so the programme shows without opening the guide first. */
+    private fun prepareGuide() {
+        val p = current ?: return
+        viewModelScope.launch {
+            delay(6000)
+            val c = content ?: return@launch
+            if (current?.id == p.id && (store.extraEpg(p.id) != null || repo.ptGuideOn(p, c))) loadGuide(force = false)
+        }
     }
 
     fun toggleVodFavorite(key: String) {
@@ -638,7 +682,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         epgJob = viewModelScope.launch {
             delay(400) // don't hammer the server while zapping fast
             val short = repo.epg(p, ch)
-            epg = short.ifEmpty { programmesFor(ch).filter { it.end > System.currentTimeMillis() }.take(4) }
+            epg = short.ifEmpty { nextProgrammes(ch) }
         }
     }
 

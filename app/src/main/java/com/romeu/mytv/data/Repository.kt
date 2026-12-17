@@ -108,6 +108,7 @@ class Repository(private val context: Context) {
         cacheFile(pid).delete()
         vodCacheFile(pid).delete()
         guideFile(pid).delete()
+        ptGuideFile(pid).delete()
     }
 
     /**
@@ -186,9 +187,11 @@ class Repository(private val context: Context) {
 
     // ---------- full TV guide ----------
     private fun guideFile(pid: String) = File(context.filesDir, "guide_$pid.json")
+    private fun ptGuideFile(pid: String) = File(context.filesDir, "guidept_$pid.json")
 
-    fun readGuide(pid: String): GuideData? = try {
-        val f = guideFile(pid)
+    fun readGuide(pid: String): GuideData? = readGuide(guideFile(pid))
+
+    private fun readGuide(f: File): GuideData? = try {
         if (f.exists()) f.reader().use { gson.fromJson(it, GuideData::class.java) } else null
     } catch (e: Exception) {
         null
@@ -198,7 +201,38 @@ class Repository(private val context: Context) {
         guideFile(pid).delete()
     }
 
-    private fun fetchXmltv(url: String, wanted: Set<String>, names: Set<String>, now: Long): Map<String, List<EpgEntry>> {
+    /** The Portuguese guide is on by default for lists that have Portuguese channels. */
+    fun ptGuideOn(p: Playlist, c: LiveContent): Boolean = store.ptGuide(p.id) && c.channels.any { PtGuide.isPt(it) }
+
+    /** Portuguese guide, downloaded at most about once a day as these free sites ask. */
+    private fun portugal(p: Playlist, content: LiveContent, now: Long): Map<String, List<EpgEntry>> {
+        val cached = readGuide(ptGuideFile(p.id))
+        if (cached != null && now - cached.fetchedAt < 20 * 3600 * 1000L) return cached.programmes
+        val names = content.channels.filter { PtGuide.isPt(it) }.flatMap { PtGuide.keys(it) }.toHashSet()
+        val all = HashMap<String, List<EpgEntry>>()
+        for (url in PtGuide.SOURCES) {
+            try {
+                fetchXmltv(url, emptySet(), names, now, 60, PtGuide.PREFIX, PtGuide::name).forEach { (k, v) ->
+                    if (k !in all && v.any { it.end > now }) all[k] = v
+                }
+            } catch (_: Exception) {
+                // The other source takes over.
+            }
+        }
+        if (all.isEmpty()) return cached?.programmes ?: emptyMap()
+        try { ptGuideFile(p.id).writer().use { gson.toJson(GuideData(now, all, pt = true), it) } } catch (_: Exception) {}
+        return all
+    }
+
+    private fun fetchXmltv(
+        url: String,
+        wanted: Set<String>,
+        names: Set<String>,
+        now: Long,
+        hours: Int = 36,
+        prefix: String = "n:",
+        normalize: (String) -> String = XmltvParser::norm,
+    ): Map<String, List<EpgEntry>> {
         val req = Request.Builder().url(url).build()
         return http.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IllegalStateException("Le serveur a répondu ${resp.code}")
@@ -209,7 +243,7 @@ class Repository(private val context: Context) {
             val b2 = raw.read()
             raw.reset()
             val stream = if (b1 == 0x1f && b2 == 0x8b) java.util.zip.GZIPInputStream(raw) else raw
-            XmltvParser.parse(stream, wanted, now - 6 * 3600 * 1000L, now + 36 * 3600 * 1000L, names)
+            XmltvParser.parse(stream, wanted, now - 6 * 3600 * 1000L, now + hours * 3600 * 1000L, names, prefix, normalize)
         }
     }
 
@@ -219,7 +253,8 @@ class Repository(private val context: Context) {
      */
     suspend fun loadGuide(p: Playlist, content: LiveContent, force: Boolean): GuideData = withContext(Dispatchers.IO) {
         val cached = readGuide(p.id)
-        if (!force && cached != null && System.currentTimeMillis() - cached.fetchedAt < 12 * 3600 * 1000L) {
+        val pt = ptGuideOn(p, content)
+        if (!force && cached != null && cached.pt == pt && System.currentTimeMillis() - cached.fetchedAt < 12 * 3600 * 1000L) {
             return@withContext cached
         }
         val providerUrl = when (p.type) {
@@ -227,7 +262,7 @@ class Repository(private val context: Context) {
             SourceType.M3U -> content.epgUrl
         }
         val extraUrl = store.extraEpg(p.id)
-        if (providerUrl == null && extraUrl == null) {
+        if (providerUrl == null && extraUrl == null && !pt) {
             throw IllegalStateException("cette liste n'indique pas de guide TV : ajoute un guide supplémentaire dans le menu")
         }
         val wanted = content.channels.mapNotNull { it.epgId?.trim()?.lowercase() }.toHashSet()
@@ -247,10 +282,11 @@ class Repository(private val context: Context) {
                 lastError = e
             }
         }
+        if (pt) merged.putAll(portugal(p, content, now))
         if (merged.isEmpty()) {
             return@withContext cached ?: throw IllegalStateException(lastError?.let { friendly(it) } ?: "guide vide")
         }
-        val g = GuideData(now, merged)
+        val g = GuideData(now, merged, pt = pt && merged.keys.any { it.startsWith(PtGuide.PREFIX) })
         try { guideFile(p.id).writer().use { gson.toJson(g, it) } } catch (_: Exception) {}
         g
     }

@@ -71,6 +71,7 @@ object I18n {
         "%s n'est pas installé : lecture dans MyTV" to arrayOf("%s isn't installed: playing in MyTV", "%s no está instalado: se reproduce en MyTV", "%s não está instalado: a reproduzir no MyTV"),
         "Adapter la fréquence de l'écran à la vidéo (fluidité)" to arrayOf("Match screen refresh rate to video (smoothness)", "Ajustar la frecuencia de pantalla al vídeo (fluidez)", "Ajustar a frequência do ecrã ao vídeo (fluidez)"),
         "Mode tunnel (Shield, à tester)" to arrayOf("Tunnel mode (Shield, experimental)", "Modo túnel (Shield, experimental)", "Modo túnel (Shield, experimental)"),
+        "Guide TV Portugal (intégré)" to arrayOf("Portugal TV guide (built in)", "Guía TV Portugal (integrada)", "Guia TV Portugal (integrado)"),
         "Guide TV supplémentaire" to arrayOf("Extra TV guide", "Guía TV adicional", "Guia TV adicional"),
         "Défini" to arrayOf("Set", "Definida", "Definido"),
         "Aucun" to arrayOf("None", "Ninguna", "Nenhum"),

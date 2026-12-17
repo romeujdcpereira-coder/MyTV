@@ -113,4 +113,6 @@ data class SeriesDetails(
 data class GuideData(
     val fetchedAt: Long,
     val programmes: Map<String, List<EpgEntry>>,
+    /** Built with the Portuguese guide included. */
+    val pt: Boolean = false,
 )

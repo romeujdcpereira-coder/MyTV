@@ -32,10 +32,20 @@ object XmltvParser {
     /**
      * wanted: guide ids to keep. names: normalised channel names; guide channels whose display name
      * matches are also kept, under the key "n:<name>" (used for an extra guide with different ids).
+     * normalize / prefix: how names are reduced and stored (the Portuguese guide has its own rules).
      */
-    fun parse(input: InputStream, wanted: Set<String>, from: Long, to: Long, names: Set<String> = emptySet()): Map<String, List<EpgEntry>> {
+    fun parse(
+        input: InputStream,
+        wanted: Set<String>,
+        from: Long,
+        to: Long,
+        names: Set<String> = emptySet(),
+        prefix: String = "n:",
+        normalize: (String) -> String = ::norm,
+    ): Map<String, List<EpgEntry>> {
         val out = HashMap<String, MutableList<EpgEntry>>()
         val nameKeys = HashMap<String, String>() // guide channel id -> "n:<name>"
+        val named = HashMap<String, MutableList<EpgEntry>>() // guide channel id -> programmes, for nameKeys
         var channelId: String? = null
         val parser = Xml.newPullParser()
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -54,8 +64,8 @@ object XmltvParser {
                     "display-name" -> {
                         val id = channelId
                         if (id != null && names.isNotEmpty()) {
-                            val n = norm(parser.nextText())
-                            if (n.isNotEmpty() && n in names && id !in nameKeys) nameKeys[id] = "n:$n"
+                            val n = normalize(parser.nextText())
+                            if (n.isNotEmpty() && n in names && id !in nameKeys) nameKeys[id] = prefix + n
                         }
                     }
                     "programme" -> {
@@ -75,12 +85,17 @@ object XmltvParser {
                         val e = EpgEntry(title, desc, start, stop)
                         val c = channel!!
                         if (c in wanted) out.getOrPut(c) { ArrayList() } += e
-                        nameKeys[c]?.let { k -> out.getOrPut(k) { ArrayList() } += e }
+                        if (c in nameKeys) named.getOrPut(c) { ArrayList() } += e
                     }
                     keep = false
                 }
             }
             event = parser.next()
+        }
+        // Several guide channels can share a name (SIC, SIC HD): keep the most complete one, not a mix.
+        named.forEach { (id, list) ->
+            val k = nameKeys.getValue(id)
+            if (list.size > (out[k]?.size ?: 0)) out[k] = list
         }
         out.values.forEach { it.sortBy { e -> e.start } }
         return out

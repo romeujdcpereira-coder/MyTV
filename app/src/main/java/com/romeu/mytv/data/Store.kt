@@ -136,6 +136,9 @@ class Store(context: Context) {
     fun extraEpg(pid: String): String? = prefs.getString("extraepg_$pid", null)?.ifBlank { null }
     fun setExtraEpg(pid: String, url: String?) = prefs.edit().putString("extraepg_$pid", url ?: "").apply()
 
+    fun ptGuide(pid: String): Boolean = prefs.getBoolean("ptguide_$pid", true)
+    fun setPtGuide(pid: String, v: Boolean) = prefs.edit().putBoolean("ptguide_$pid", v).apply()
+
     var autoplayLast: Boolean
         get() = prefs.getBoolean("autoplay_last", false)
         set(v) = prefs.edit().putBoolean("autoplay_last", v).apply()

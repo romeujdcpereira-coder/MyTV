@@ -121,6 +121,17 @@ fun SettingsScreen(vm: AppViewModel) {
 
             // ---- guide ----
             Section(tr("Guide TV"))
+            if (remember(vm.content) { vm.hasPtChannels() }) {
+                var on by remember { mutableStateOf(vm.ptGuideOn()) }
+                val n = remember(vm.guide, on) { if (on) vm.ptGuideCount() else 0 }
+                SettingRow(
+                    tr("Guide TV Portugal (intégré)"),
+                    yesNo(on) + if (n > 0) " · " + tr("%d chaînes", n) else "",
+                ) {
+                    vm.togglePtGuide()
+                    on = vm.ptGuideOn()
+                }
+            }
             SettingRow(tr("Guide TV supplémentaire"), vm.extraEpg()?.let { tr("Défini") } ?: tr("Aucun")) {
                 vm.push(Screen.ExtraEpg)
             }
