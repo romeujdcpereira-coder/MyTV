@@ -1108,5 +1108,10 @@ window.I18N={
 "This update must be installed with Dev Manager",
 "Esta actualización debe instalarse con Dev Manager",
 "Esta atualização tem de ser instalada com o Dev Manager"
+],
+"Guide TV Portugal (intégré)": [
+"Portugal TV guide (built in)",
+"Guía TV Portugal (integrada)",
+"Guia TV Portugal (integrado)"
 ]
 };

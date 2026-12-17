@@ -202,6 +202,6 @@ const Repo = {
   },
   drop(id) {
     Cache.del('live_' + id); Cache.del('vod_' + id); Guide.drop(id);
-    for (const k of ['fav', 'hidech', 'hidegr', 'hidem', 'hides', 'favvod', 'last', 'ord', 'ordm', 'ords', 'extraepg']) S.del(k + '_' + id);
+    for (const k of ['fav', 'hidech', 'hidegr', 'hidem', 'hides', 'favvod', 'last', 'ord', 'ordm', 'ords', 'extraepg', 'ptguide']) S.del(k + '_' + id);
   },
 };

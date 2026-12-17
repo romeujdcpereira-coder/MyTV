@@ -30,6 +30,12 @@ jobs:
       - name: Check code
         run: for f in webos/app/*.js; do node --check "$f"; done
 
+      # Verifie que les guides portugais integres ont bien des programmes en ce moment (n'arrete pas la fabrication).
+      - name: Check Portuguese guides
+        continue-on-error: true
+        timeout-minutes: 3
+        run: node webos/check-epg.mjs
+
       - name: Build
         run: |
           node webos/build.mjs "$VERSION" out/public

@@ -46,7 +46,7 @@ async function openList(p, force) {
   catch (e) { if (A.pl !== p) return; A.error = e.message; }
   A.loading = false; A.byGroup = null;
   if (A.live) { const k = A.g('last', null); A.ch = A.ch || A.live.channels.find(c => c.key === k) || null; }
-  if (A.live) Guide.cached(p);
+  if (A.live) { const l = A.live; Guide.cached(p); setTimeout(() => { if (A.pl === p) Guide.background(p, l); }, 6000); }
   if (A.view.name === 'home') show();
 }
 
@@ -79,7 +79,7 @@ const currentList = () => A.search ? A.live.channels.filter(c => c.name.toLowerC
 function play(ch) {
   A.ch = ch; A.s('last', ch.key); Player.playLive(ch); A.epg = [];
   clearTimeout(A.epgT);
-  const put = e => { if (A.ch !== ch) return; A.epg = e.length ? e : Guide.of(ch).filter(x => x.end > Date.now()).slice(0, 4); if (A.epg.length && A.view.onEpg) A.view.onEpg(); };
+  const put = e => { if (A.ch !== ch) return; A.epg = e.length ? e : Guide.next(ch); if (A.epg.length && A.view.onEpg) A.view.onEpg(); };
   if (A.pl.type === 'xtream') A.epgT = setTimeout(() => Xtream.epg(A.pl, ch.sid).then(put, () => put([])), 400); else A.epgT = setTimeout(() => put([]), 50);
 }
 function zap(d) {
@@ -180,7 +180,9 @@ const Screens = {
     opt(tr('Disposition du direct'), 'layout', [['preview', tr('3 colonnes avec aperçu')], ['list', tr('Liste large, OK = plein écran')]], 'preview');
     flip(tr('Taille des affiches'), 'big', b => b ? tr('Grandes') : tr('Petites'));
     sect(tr('Lecture')); opt(tr('Format du direct'), 'format', [['auto', tr('Automatique') + ' (HLS)'], ['ts', 'MPEG-TS']], 'auto'); flip(tr('Relancer la dernière chaîne au démarrage'), 'autoplay', yn);
-    if (A.pl) { sect(tr('Guide TV')); row(tr('Guide TV supplémentaire'), S.get('extraepg_' + A.pl.id, '') ? tr('Défini') : tr('Aucun'), () => go('extra')); }
+    if (A.pl) { sect(tr('Guide TV')); const pc = Guide.ptChannels(A.live);
+      if (pc.length) { const on = Guide.ptOn(A.pl, A.live), n = on ? pc.filter(c => Guide.of(c).length).length : 0; row(tr('Guide TV Portugal (intégré)'), yn(on) + (n ? ' · ' + tr('%d chaînes', n) : ''), () => { const p = A.pl, l = A.live; S.set('ptguide_' + p.id, !on); Guide.data = null; Cache.del('guide_' + p.id); redo(); Guide.load(p, l).then(() => { if (A.view.name === 'settings' && !dialogOpen()) redo(); }); }); }
+      row(tr('Guide TV supplémentaire'), S.get('extraepg_' + A.pl.id, '') ? tr('Défini') : tr('Aucun'), () => go('extra')); }
     sect(tr('Liste')); opt(tr('Mise à jour de la liste'), 'refresh', [['start', tr('À chaque démarrage')], ['daily', tr('Tous les jours')], ['manual', tr('Manuelle')]], 'daily');
     opt(tr('Tri des catégories'), 'gsort', [['p', tr('Ordre du fournisseur')], ['a', tr('De A à Z')], ['c', tr('Mon ordre')]], 'p');
     if (A.live) row(tr('Gérer les catégories'), '', () => go('manage', ''));
