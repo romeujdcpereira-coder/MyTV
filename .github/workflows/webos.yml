@@ -1,0 +1,79 @@
+name: Build LG (webOS)
+
+on:
+  push:
+    branches: [main]
+    paths: ['webos/**', '.github/workflows/webos.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: webos
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: 1.3.${{ github.run_number }}
+      PERSO_ON: ${{ secrets.PERSO_TOKEN != '' && secrets.PRESET_SERVER != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install LG packager
+        run: npm install --prefix "$RUNNER_TEMP/ares" --no-audit --no-fund --ignore-scripts @webos-tools/cli@3.2.6
+
+      - name: Check code
+        run: for f in webos/app/*.js; do node --check "$f"; done
+
+      - name: Build
+        run: |
+          node webos/build.mjs "$VERSION" out/public
+          "$RUNNER_TEMP/ares/node_modules/.bin/ares-package" out/public/app -o out/public --no-minify
+          mv out/public/com.romeu.mytv_*.ipk "MyTV_webOS_$VERSION.ipk"
+
+      # make_latest: false, sinon l'appli Android ne trouverait plus son APK dans la derniere version.
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: webos-v${{ env.VERSION }}
+          name: MyTV LG ${{ env.VERSION }}
+          make_latest: false
+          files: MyTV_webOS_${{ env.VERSION }}.ipk
+
+      # Version perso avec la liste Xtream integree, publiee uniquement dans le depot prive.
+      - name: Build personal app
+        if: ${{ env.PERSO_ON == 'true' }}
+        env:
+          PRESET_SERVER: ${{ secrets.PRESET_SERVER }}
+          PRESET_USER: ${{ secrets.PRESET_USER }}
+          PRESET_PASS: ${{ secrets.PRESET_PASS }}
+        run: |
+          node webos/build.mjs "$VERSION" out/perso
+          "$RUNNER_TEMP/ares/node_modules/.bin/ares-package" out/perso/app -o out/perso --no-minify
+          mv out/perso/com.romeu.mytv_*.ipk "MyTV_perso_webOS_$VERSION.ipk"
+
+      - name: Publish personal release
+        if: ${{ env.PERSO_ON == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: romeujdcpereira-coder/MyTV-perso
+          token: ${{ secrets.PERSO_TOKEN }}
+          tag_name: webos-v${{ env.VERSION }}
+          name: MyTV perso LG ${{ env.VERSION }}
+          make_latest: false
+          files: MyTV_perso_webOS_${{ env.VERSION }}.ipk
+
+      # Les TV deja installees lisent ce fichier et se mettent a jour toutes seules.
+      - name: Publish live update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir live && cp out/public/bundle.json live/ && cd live
+          git init -q -b webos-live && git add bundle.json
+          git -c user.name=github-actions -c user.email=actions@users.noreply.github.com commit -qm "MyTV LG $VERSION"
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" webos-live
