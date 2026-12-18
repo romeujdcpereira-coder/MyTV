@@ -999,6 +999,11 @@ window.I18N={
 "Formato del directo",
 "Formato do direto"
 ],
+"HLS lecteur de la TV": [
+"HLS (TV player)",
+"HLS (reproductor de la TV)",
+"HLS (leitor da TV)"
+],
 "Automatique": [
 "Automatic",
 "Automático",

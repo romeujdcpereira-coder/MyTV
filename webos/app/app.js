@@ -183,7 +183,7 @@ const Screens = {
     sect(tr('Apparence')); opt(tr('Thème'), 'theme', Object.entries(THEMES).map(([k, t]) => [k, tr(t[0])]), 'night', theme);
     opt(tr('Disposition du direct'), 'layout', [['preview', tr('3 colonnes avec aperçu')], ['list', tr('Liste large, OK = plein écran')]], 'preview');
     flip(tr('Taille des affiches'), 'big', b => b ? tr('Grandes') : tr('Petites'));
-    sect(tr('Lecture')); opt(tr('Format du direct'), 'format', [['auto', tr('Automatique') + ' (HLS)'], ['ts', 'MPEG-TS']], 'auto'); flip(tr('Relancer la dernière chaîne au démarrage'), 'autoplay', yn);
+    sect(tr('Lecture')); opt(tr('Format du direct'), 'format', [['auto', tr('Automatique') + ' (HLS)'], ['native', tr('HLS lecteur de la TV')], ['ts', 'MPEG-TS']], 'auto'); flip(tr('Relancer la dernière chaîne au démarrage'), 'autoplay', yn);
     if (A.pl) { sect(tr('Guide TV')); const pc = Guide.ptChannels(A.live);
       if (pc.length) { const on = Guide.ptOn(A.pl, A.live), n = on ? pc.filter(c => Guide.of(c).length).length : 0; row(tr('Guide TV Portugal (intégré)'), yn(on) + (n ? ' · ' + tr('%d chaînes', n) : ''), () => { const p = A.pl, l = A.live; S.set('ptguide_' + p.id, !on); Guide.data = null; Cache.del('guide_' + p.id); redo(); Guide.load(p, l).then(() => { if (A.view.name === 'settings' && !dialogOpen()) redo(); }); }); }
       row(tr('Guide TV supplémentaire'), S.get('extraepg_' + A.pl.id, '') ? tr('Défini') : tr('Aucun'), () => go('extra')); }

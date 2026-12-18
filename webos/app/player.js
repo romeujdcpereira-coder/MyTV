@@ -15,7 +15,8 @@ const Player = {
     if (ch.sid != null) { const b = `${Xtream.base(A.pl)}/live/${Xtream.cred(A.pl)}/${ch.sid}`; hls = b + '.m3u8'; ts = b + '.ts'; }
     else if ((m = ch.url.match(/^(https?:\/\/[^/]+)\/(?:live\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(ts|m3u8))?$/i))) { const b = `${m[1]}/live/${m[2]}/${m[3]}/${m[4]}`; hls = b + '.m3u8'; ts = b + '.ts'; }
     else return [ch.url];
-    const out = pref === 'ts' ? [ts, hls] : [hls, ts];
+    const js = window.Hls && Hls.isSupported() && pref !== 'native';
+    const out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
     if (ch.url && !out.includes(ch.url)) out.push(ch.url);
     return out;
   },
@@ -38,6 +39,7 @@ const Player = {
     clearTimeout(this.timer); clearInterval(this.watch); Shift.stop(); this.frozen = 0;
     this.unload();                             // beaucoup d'abonnements n'autorisent qu'une connexion : on libère avant
     const c = this.cands[this.n], u = c.u || c, typed = c.u ? !!c.typed : true;
+    if (c.js) { this.goJs(u); return; }
     const s = document.createElement('source'); s.src = u;
     const x = (u.split('?')[0].match(/\.(\w+)$/) || [])[1];
     const t = { m3u8: 'application/vnd.apple.mpegurl', ts: 'video/mp2t', mp4: 'video/mp4', mkv: 'video/x-matroska' }[(x || '').toLowerCase()];
@@ -48,6 +50,24 @@ const Player = {
     this.msg(this.tries ? tr('Nouvel essai…') : tr('Connexion…'));
     const p = V.play(); if (p) p.catch(() => {});
     this.timer = setTimeout(() => { this.why = 'timeout'; this.fail(s); }, this.live ? 15000 : 40000);
+  },
+  /** Direct lu par hls.js : réserve de 30 s et reprise sur place des coupures réseau, au lieu du lecteur de la TV. */
+  goJs(u) {
+    const s = { js: true }; this.src = s; this.started = false;
+    const h = this.hlsjs = new Hls({ enableWorker: false, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 12, maxBufferLength: 30, maxMaxBufferLength: 60, backBufferLength: 10,
+      manifestLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingMaxRetry: 8, manifestLoadingRetryDelay: 1000, levelLoadingRetryDelay: 1000, fragLoadingRetryDelay: 1000 });
+    let net = 0, med = 0;
+    h.on(Hls.Events.FRAG_BUFFERED, () => { net = 0; });
+    h.on(Hls.Events.ERROR, (e, d) => {
+      if (!d.fatal || this.src !== s) return;
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR && net++ < 5 && this.started) { setTimeout(() => { if (this.src === s) h.startLoad(); }, 1500); return; }
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && med++ < 3) { h.recoverMediaError(); return; }
+      this.why = 'hlsjs ' + d.details; this.fail(s);
+    });
+    h.on(Hls.Events.MANIFEST_PARSED, () => { const p = V.play(); if (p) p.catch(() => {}); });
+    h.loadSource(u); h.attachMedia(V); V.style.display = 'block';
+    this.msg(this.tries ? tr('Nouvel essai…') : tr('Connexion…'));
+    this.timer = setTimeout(() => { this.why = 'timeout'; this.fail(s); }, 15000);
   },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
@@ -147,7 +167,7 @@ const Player = {
     if (!this.live || !this.item || this.failed || this.paused) return;
     if (Shift.hls) { V.pause(); Shift.pausedAt = Date.now(); return; }
     V.pause(); this.frozen = Date.now(); clearTimeout(this.timer); clearInterval(this.watch); this.src = null; this.msg('');
-    const it = this.item, url = this.cands.find(u => /\.m3u8(\?|$)/i.test(u)), still = () => this.item === it && this.frozen > 0;
+    const it = this.item, url = this.cands.map(c => c.u || c).find(u => /\.m3u8(\?|$)/i.test(u)), still = () => this.item === it && this.frozen > 0;
     if (!url || !window.Hls || !Hls.isSupported()) return;
     let ok = await Shift.start(url);           // l'image reste figée à l'écran
     if (!ok && still()) { this.unload(); ok = await Shift.start(url); }   // une seule connexion autorisée : on libère l'autre
@@ -183,7 +203,7 @@ V.onplaying = () => {
 };
 V.onwaiting = () => { if (Player.started) Player.msg('…'); };
 V.ontimeupdate = () => { if (Player.started && $('#vmsg').textContent === '…') Player.msg(''); };
-V.onerror = () => { if (Player.conv) { if (!Player.hlsjs) Player.convFail(Player.src); } else Player.fail(Player.src); };
+V.onerror = () => { if (Player.hlsjs && !Player.conv) return; if (Player.conv) { if (!Player.hlsjs) Player.convFail(Player.src); } else Player.fail(Player.src); };
 V.onended = () => { if (Player.live) Player.fail(Player.src); else if (Player.onEnd) Player.onEnd(); };
 
 /** Lit le début d'un film pour dire ce qu'il contient (serveur, format, codecs). */
