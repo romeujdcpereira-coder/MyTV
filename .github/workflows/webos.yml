@@ -28,7 +28,23 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/ares" --no-audit --no-fund --ignore-scripts @webos-tools/cli@3.2.6
 
       - name: Check code
-        run: for f in webos/app/*.js; do node --check "$f"; done
+        run: for f in webos/app/*.js webos/service/*.js; do node --check "$f"; done
+
+      # ffmpeg pour le convertisseur du son, 32 et 64 bits : la TV prend celui qui marche.
+      - name: Download ffmpeg
+        run: |
+          set -e
+          get() { for u in "$@"; do curl -fsSL --retry 3 -o ff.tar.xz "$u" && return 0; done; return 1; }
+          mkdir -p "$RUNNER_TEMP/ff/armhf" "$RUNNER_TEMP/ff/arm64"
+          for a in armhf arm64; do
+            urls="https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-$a-static.tar.xz"
+            [ $a = arm64 ] && urls="$urls https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
+            if get $urls; then
+              tar -xJf ff.tar.xz --wildcards '*/ffmpeg' --strip-components=1 -C "$RUNNER_TEMP/ff/$a" 2>/dev/null || tar -xJf ff.tar.xz --wildcards '*/bin/ffmpeg' --strip-components=2 -C "$RUNNER_TEMP/ff/$a"
+              chmod 755 "$RUNNER_TEMP/ff/$a/ffmpeg"; file "$RUNNER_TEMP/ff/$a/ffmpeg"; rm ff.tar.xz
+            else echo "::warning::ffmpeg $a introuvable"; rmdir "$RUNNER_TEMP/ff/$a"; fi
+          done
+          ls "$RUNNER_TEMP/ff"/*/ffmpeg
 
       # Verifie que les guides portugais integres ont bien des programmes en ce moment (n'arrete pas la fabrication).
       - name: Check Portuguese guides
@@ -39,7 +55,8 @@ jobs:
       - name: Build
         run: |
           node webos/build.mjs "$VERSION" out/public
-          "$RUNNER_TEMP/ares/node_modules/.bin/ares-package" out/public/app -o out/public --no-minify
+          cp -r "$RUNNER_TEMP/ff" out/public/service/bin
+          "$RUNNER_TEMP/ares/node_modules/.bin/ares-package" out/public/app out/public/service -o out/public --no-minify
           mv out/public/com.romeu.mytv_*.ipk "MyTV_webOS_$VERSION.ipk"
 
       # make_latest: false, sinon l'appli Android ne trouverait plus son APK dans la derniere version.
@@ -60,7 +77,8 @@ jobs:
           PRESET_PASS: ${{ secrets.PRESET_PASS }}
         run: |
           node webos/build.mjs "$VERSION" out/perso
-          "$RUNNER_TEMP/ares/node_modules/.bin/ares-package" out/perso/app -o out/perso --no-minify
+          cp -r "$RUNNER_TEMP/ff" out/perso/service/bin
+          "$RUNNER_TEMP/ares/node_modules/.bin/ares-package" out/perso/app out/perso/service -o out/perso --no-minify
           mv out/perso/com.romeu.mytv_*.ipk "MyTV_perso_webOS_$VERSION.ipk"
 
       - name: Publish personal release

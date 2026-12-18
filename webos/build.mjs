@@ -6,6 +6,7 @@ const [version, out] = process.argv.slice(2), src = path.join(import.meta.dirnam
 if (!/^\d+\.\d+\.\d+$/.test(version || '') || !out) throw new Error('usage : build.mjs <x.y.z> <sortie>');
 const read = f => fs.readFileSync(path.join(src, f), 'utf8'), write = (f, s) => fs.writeFileSync(path.join(dst, f), s);
 fs.cpSync(src, dst, { recursive: true });
+fs.cpSync(path.join(import.meta.dirname, 'service'), path.join(out, 'service'), { recursive: true });   // convertisseur du son (ffmpeg ajouté par la fabrication)
 const ver = read('version.js'), shell = +ver.match(/SHELL = (\d+)/)[1];
 write('version.js', ver.replace(/BUILD = '[^']*'/, `BUILD = '${version}'`));
 write('appinfo.json', JSON.stringify({ ...JSON.parse(read('appinfo.json')), version }, null, 2) + '\n');

@@ -1,0 +1,6 @@
+{
+  "name": "com.romeu.mytv.service",
+  "version": "1.0.0",
+  "description": "MyTV : conversion du son des films (DTS, TrueHD) pour la TV",
+  "main": "index.js"
+}

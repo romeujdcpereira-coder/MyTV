@@ -1,0 +1,13 @@
+{
+  "id": "com.romeu.mytv.service",
+  "description": "MyTV converter",
+  "services": [
+    {
+      "name": "com.romeu.mytv.service",
+      "description": "Converts film sound the TV can't play (DTS, TrueHD) to Dolby Digital",
+      "commands": [
+        { "name": "start", "description": "Starts the local converter and returns its port" }
+      ]
+    }
+  ]
+}

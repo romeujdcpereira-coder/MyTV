@@ -21,11 +21,19 @@ const Player = {
   },
   playLive(ch) { this.start(ch, this.liveUrls(ch), true, 0); },
   playVod(item, url, at) {
+    if (Svc.ok() && /\.(mkv|avi|mp4|m4v)(\?|$)/i.test(url)) {           // son DTS, TrueHD… : la TV ne le lit pas, on convertit d'emblée
+      this.start(item, [{ u: url }], false, at || 0, true); this.msg(tr('Connexion…'));
+      probe(url, 8000).then(d => { if (this.item !== item) return; if (d.bad) this.playConv(); else { this.playVod2(item, url, at); } });
+      return;
+    }
+    this.playVod2(item, url, at);
+  },
+  playVod2(item, url, at) {
     const x = (url.split('?')[0].match(/\.(\w+)$/) || [])[1] || '', c = [{ u: url }, { u: url, typed: true }];
     if (x && !/^mp4$/i.test(x) && /\/(movie|series)\//.test(url)) c.push({ u: url.replace(/\.\w+(\?|$)/, '.mp4$1') });   // certains serveurs convertissent à la demande
     this.start(item, c, false, at || 0);
   },
-  start(item, cands, live, at) { this.err = 0; this.why = ''; this.item = item; this.cands = cands; this.live = live; this.at = at; this.n = 0; this.tries = 0; this.started = false; this.failed = false; this.go(); },
+  start(item, cands, live, at, hold) { this.conv = null; this.triedConv = false; this.convErr = ''; this.err = 0; this.why = ''; if (hold) { Object.assign(this, { item, cands, live, at, n: 0, tries: 0, started: false, failed: false }); this.unload(); V.style.display = 'block'; return; } this.item = item; this.cands = cands; this.live = live; this.at = at; this.n = 0; this.tries = 0; this.started = false; this.failed = false; this.go(); },
   go() {
     clearTimeout(this.timer); clearInterval(this.watch); Shift.stop(); this.frozen = 0;
     this.unload();                             // beaucoup d'abonnements n'autorisent qu'une connexion : on libère avant
@@ -43,6 +51,7 @@ const Player = {
   },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
+    if (this.conv) { this.convFail(s); return; }
     if (V.error) { this.err = V.error.code; this.why = 'media'; }  // erreur d'une chaîne déjà quittée
     clearTimeout(this.timer); clearInterval(this.watch);
     if (this.n < this.cands.length - 1) {
@@ -56,9 +65,50 @@ const Player = {
     }
     this.src = null; this.unload(); this.failed = true;
     if (this.live) { this.msg(tr('Ce flux ne peut pas être lu sur cette télé')); return; }
-    const u = this.cands[0].u || this.cands[0], it = this.item; this.msg(tr('Analyse du fichier…'));
-    probe(u).then(d => { if (this.item === it && this.failed) this.msg(tr('La télé refuse ce fichier') + '\n' + [d, tr('raison : %s', { media: tr('format refusé') + ' (' + this.err + ')', src: tr('fichier non ouvert'), timeout: tr('pas de réponse') }[this.why] || '?')].join('  ·  ')); });
+    const u = this.cands[0].u || this.cands[0], it = this.item;
+    if (!this.triedConv && Svc.ok()) { this.failed = false; this.playConv(); return; }
+    this.msg(tr('Analyse du fichier…'));
+    probe(u).then(d => { if (this.item === it && this.failed) this.msg(tr('La télé refuse ce fichier') + '\n' + [d.text, this.convErr ? tr('convertisseur : %s', this.convErr) : '', tr('raison : %s', { media: tr('format refusé') + ' (' + this.err + ')', src: tr('fichier non ouvert'), timeout: tr('pas de réponse') }[this.why] || '?')].filter(Boolean).join('  ·  ')); });
   },
+  // ----- films convertis par le service de la TV -----
+  async playConv() {
+    const it = this.item, u = this.cands[0].u || this.cands[0], at = this.at || 0; this.triedConv = true;
+    clearTimeout(this.timer); this.src = null; this.unload(); this.msg(tr('Conversion du son…'));
+    try {
+      await Svc.ensure(); if (this.item !== it) return;
+      const info = JSON.parse(await Svc.get('/probe?u=' + encodeURIComponent(u))); if (this.item !== it) return;
+      if (info.error) throw new Error(info.error);
+      const A = info.audios || [], pref = (S.get('alang', '') || '').slice(0, 2), d = A.findIndex(x => x.def);
+      const pick = pref && A.some(x => x.lang.slice(0, 2) === pref) ? A.findIndex(x => x.lang.slice(0, 2) === pref) : Math.max(0, d);
+      this.conv = { u, dur: info.dur || 0, audios: A, a: pick, off: 0 };
+      this.convGo(at);
+    } catch (e) { if (this.item !== it) return; this.convErr = e.message; this.conv = null; this.failed = true; this.why = this.why || 'src'; this.fail2(); }
+  },
+  convGo(ss) {
+    const c = this.conv, x = c.audios[c.a] || {}; c.off = Math.max(0, Math.floor(ss)); this.at = 0;
+    clearTimeout(this.timer); this.unload();
+    const s = document.createElement('source'); s.src = Svc.base() + `/t?u=${encodeURIComponent(c.u)}&ss=${c.off}&a=${c.a}&c=${encodeURIComponent(x.codec || '')}&ch=${x.ch || 2}`;
+    if (window.PalmSystem) s.type = 'video/mp2t';
+    s.onerror = () => this.convFail(s); this.src = s; this.started = false;
+    V.append(s); V.style.display = 'block'; V.load(); const p = V.play(); if (p) p.catch(() => {});
+    this.msg(tr('Conversion du son…')); this.timer = setTimeout(() => this.convFail(s), 60000);
+  },
+  convFail(s) {
+    if (!s || s !== this.src || !this.item) return;
+    clearTimeout(this.timer); this.src = null; this.unload(); this.failed = true; this.why = V.error ? 'media' : 'src';
+    Svc.get('/log').then(t => { try { const l = JSON.parse(t).log; const e = l.filter(x => / (fin|ffmpeg :|serveur :)/.test(x)).pop(); this.convErr = e ? e.replace(/^\S+ /, '') : tr('la télé refuse aussi le flux converti'); } catch (e) { /* rien */ } }, () => {}).then(() => this.fail2());
+  },
+  /** Message final quand rien n'a marché. */
+  fail2() {
+    const u = this.cands[0].u || this.cands[0], it = this.item; this.msg(tr('Analyse du fichier…'));
+    probe(u).then(d => { if (this.item === it && this.failed) this.msg(tr('La télé refuse ce fichier') + '\n' + [d.text, this.convErr ? tr('convertisseur : %s', this.convErr) : ''].filter(Boolean).join('  ·  ')); });
+  },
+  convAudio(i) { if (!this.conv) return; S.set('alang', this.conv.audios[i].lang || ''); this.conv.a = i; this.convGo(this.pos()); },
+  /** Position et durée, aussi pour un film converti (qui repart de zéro à chaque saut). */
+  pos() { return this.conv ? this.conv.off + V.currentTime : V.currentTime; },
+  len() { return this.conv ? this.conv.dur || NaN : V.duration; },
+  seekTo(t) { if (this.conv) this.convGo(t); else V.currentTime = t; },
+
   // ----- pause du direct -----
   get paused() { return this.live && !!this.item && (this.frozen > 0 || Shift.on && Shift.pausedAt > 0); },
   async pauseLive() {
@@ -84,10 +134,10 @@ const Player = {
   goLive() { this.n = 0; this.tries = 0; this.go(); },
   delay() { return this.frozen && !Shift.on ? Date.now() - this.frozen : Shift.delay(V); },
   unload() { Shift.detach(); V.pause(); V.removeAttribute('src'); V.replaceChildren(); V.load(); },
-  stop() { clearTimeout(this.timer); clearInterval(this.watch); this.src = null; this.item = null; this.frozen = 0; this.unload(); Shift.stop(); V.style.display = 'none'; this.msg(''); },
+  stop() { clearTimeout(this.timer); clearInterval(this.watch); this.src = null; this.item = null; this.conv = null; this.frozen = 0; this.unload(); Shift.stop(); V.style.display = 'none'; this.msg(''); },
   tracks(kind) { const t = kind === 'audio' ? V.audioTracks : V.textTracks; return t ? Array.from(t) : []; },
 };
-V.onloadedmetadata = () => { if (!Player.live && Player.at > 0) { V.currentTime = Player.at; Player.at = 0; } };
+V.onloadedmetadata = () => { if (!Player.live && !Player.conv && Player.at > 0) { V.currentTime = Player.at; Player.at = 0; } };
 V.onplaying = () => {
   if (!Player.item) return;
   clearTimeout(Player.timer); clearInterval(Player.watch); Player.started = true; Player.msg('');
@@ -101,29 +151,56 @@ V.onplaying = () => {
 };
 V.onwaiting = () => { if (Player.started) Player.msg('…'); };
 V.ontimeupdate = () => { if (Player.started && $('#vmsg').textContent === '…') Player.msg(''); };
-V.onerror = () => Player.fail(Player.src);
+V.onerror = () => { if (Player.conv) Player.convFail(Player.src); else Player.fail(Player.src); };
 V.onended = () => { if (Player.live) Player.fail(Player.src); else if (Player.onEnd) Player.onEnd(); };
 
 /** Lit le début d'un film pour dire ce qu'il contient (serveur, format, codecs). */
-function probe(url) {
+function probe(url, timeout) {
   return new Promise(ok => {
     const x = new XMLHttpRequest(), host = h => { try { return new URL(h).host; } catch (e) { return '?'; } };
-    x.open('GET', url); x.responseType = 'arraybuffer'; x.timeout = 20000;
+    x.open('GET', url); x.responseType = 'arraybuffer'; x.timeout = timeout || 20000;
     try { x.setRequestHeader('Range', 'bytes=0-524287'); } catch (e) { /* rien */ }
     x.onload = () => {
       const b = new Uint8Array(x.response || new ArrayBuffer(0)), t = new TextDecoder('latin1').decode(b), out = [tr('serveur %s', x.status)];
       if (x.responseURL && host(x.responseURL) !== host(url)) out.push(tr('redirigé'));
-      if (x.status >= 400 || !b.length) { out.push(x.status === 401 || x.status === 403 || x.status === 458 ? tr('connexion refusée (une seule connexion autorisée ?)') : tr('fichier vide')); ok(out.join('  ·  ')); return; }
+      if (x.status >= 400 || !b.length) { out.push(x.status === 401 || x.status === 403 || x.status === 458 ? tr('connexion refusée (une seule connexion autorisée ?)') : tr('fichier vide')); ok({ text: out.join('  ·  '), bad: false }); return; }
       const k = new Set();
       if (b[0] === 0x1a && b[1] === 0x45) { k.add('MKV'); for (const m of t.matchAll(/[VA]_(MPEG4\/ISO\/AVC|MPEGH\/ISO\/HEVC|AV1|VP9|MPEG2|MS\/VFW\/FOURCC|AAC|AC3|EAC3|DTS|TRUEHD|MLP|OPUS|VORBIS|FLAC|MPEG\/L3|MPEG\/L2|PCM\/INT\/LIT)/g)) k.add(m[0]); }
       else if (t.slice(4, 8) === 'ftyp') { k.add('MP4'); for (const m of t.matchAll(/(avc1|hvc1|hev1|dvh1|av01|mp4a|ac-3|ec-3|dtsc|dtsh|dtsl|Opus)/g)) k.add(m[0]); }
       else if (t.startsWith('RIFF')) k.add('AVI'); else if (b[0] === 0x47) k.add('TS'); else k.add(tr('format inconnu'));
       const nice = { V_MPEG4_ISO_AVC: 'H.264', V_MPEGH_ISO_HEVC: 'HEVC', avc1: 'H.264', hvc1: 'HEVC', hev1: 'HEVC', dvh1: 'Dolby Vision', A_AC3: 'AC3', A_EAC3: 'E-AC3', 'ac-3': 'AC3', 'ec-3': 'E-AC3', A_AAC: 'AAC', mp4a: 'AAC', A_DTS: 'DTS', dtsc: 'DTS', dtsh: 'DTS-HD', dtsl: 'DTS-HD', A_TRUEHD: 'TrueHD' };
       out.push([...k].map(c => nice[c.replace(/\//g, '_')] || c.replace(/^[VA]_/, '')).join(' '));
-      if (k.has('A_DTS') || k.has('dtsc') || k.has('dtsh') || k.has('dtsl') || k.has('A_TRUEHD')) out.push(tr('son DTS/TrueHD : cause probable'));
-      ok(out.join('  ·  '));
+      const bad = ['A_DTS', 'dtsc', 'dtsh', 'dtsl', 'A_TRUEHD', 'A_MLP', 'A_PCM/INT/LIT', 'A_FLAC', 'A_OPUS', 'A_VORBIS'].some(c => k.has(c));
+      if (bad) out.push(tr('son DTS/TrueHD : cause probable'));
+      ok({ text: out.join('  ·  '), bad });
     };
-    x.onerror = x.ontimeout = () => ok(tr('serveur injoignable'));
+    x.onerror = x.ontimeout = () => ok({ text: tr('serveur injoignable'), bad: false });
     x.send();
   });
 }
+
+/** Service de la TV qui convertit le son des films (installé avec l'appli). */
+const Svc = {
+  port: 0, p: null, down: false,
+  ok() { return !!window.PalmServiceBridge && !this.down; },
+  base() { return 'http://127.0.0.1:' + this.port; },
+  ensure() {
+    if (this.port) return Promise.resolve(this.port);
+    if (!this.p) this.p = new Promise((ok, ko) => {
+      let done = false; const b = this.b = new PalmServiceBridge();
+      const end = (e, port) => { if (done) return; done = true; clearTimeout(t); if (e) { this.p = null; ko(e); } else { this.port = port; ok(port); } };
+      const t = setTimeout(() => end(new Error(tr('le convertisseur ne démarre pas'))), 20000);
+      b.onservicecallback = m => { let r; try { r = JSON.parse(m); } catch (e) { return; } if (r.port && r.bin) end(null, r.port); else if (!done) { if (/ffmpeg/.test(r.errorText || '')) this.down = true; end(new Error(r.errorText || tr('le convertisseur ne démarre pas'))); } };
+      b.call('luna://com.romeu.mytv.service/start', JSON.stringify({ subscribe: true }));   // l'abonnement garde le service actif
+    });
+    return this.p;
+  },
+  get(path) {
+    return new Promise((ok, ko) => {
+      const x = new XMLHttpRequest(); x.open('GET', this.base() + path); x.timeout = 60000;
+      x.onload = () => ok(x.responseText);
+      x.onerror = x.ontimeout = () => { this.port = 0; this.p = null; ko(new Error(tr('le convertisseur ne répond pas'))); };
+      x.send();
+    });
+  },
+};

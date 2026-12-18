@@ -95,6 +95,10 @@ function ask(title, value, done) {             // saisie d'un texte dans une fen
   f.input.onenter = () => ok._ok(); setFocus(f); f.input.focus();
 }
 function trackMenu(kind) {
+  if (kind === 'audio' && Player.conv) {
+    const c = Player.conv, L = { por: 'Português', fre: 'Français', fra: 'Français', eng: 'English', spa: 'Español', ita: 'Italiano', ger: 'Deutsch', deu: 'Deutsch' };
+    menu(tr('Langue audio'), c.audios.map((x, i) => [[L[x.lang] || (x.lang || tr('Audio') + ' ' + (i + 1)).toUpperCase(), x.codec.toUpperCase(), x.ch > 2 ? x.ch === 6 ? '5.1' : x.ch === 8 ? '7.1' : x.ch + ' ch' : ''].filter(Boolean).join('  ·  '), () => Player.convAudio(i), i === c.a]), A.view.wake); return;
+  }
   const audio = kind === 'audio', t = Player.tracks(kind), on = x => audio ? x.enabled : x.mode === 'showing';
   const name = (x, i) => x.label || (x.language ? x.language.toUpperCase() : (audio ? tr('Audio') : tr('Sous-titres')) + ' ' + (i + 1));
   const pick = y => t.forEach(x => { if (audio) x.enabled = x === y; else x.mode = x === y ? 'showing' : 'disabled'; });
@@ -453,11 +457,11 @@ const Screens = {
     if (a.sk) { const m = S.get('ep', {}); m[a.sk] = a.it.key; S.set('ep', m); }
     const o = $('#over'); o.style.display = 'block'; let t, shown = 0, n = 0, seekT, target = null, b1, pp;
     const save = () => {
-      const d = V.duration, p = target == null ? V.currentTime : target; if (!isFinite(d) || d < 60 || !Player.started) return;
+      const d = Player.len(), p = target == null ? Player.pos() : target; if (!isFinite(d) || d < 60 || !Player.started) return;
       const m = S.get('pos', {}); delete m[a.it.key]; if (p > 15 && p < d * 0.95) m[a.it.key] = [Math.floor(p), Math.floor(d)];
       const ks = Object.keys(m); if (ks.length > 500) delete m[ks[0]]; S.set('pos', m);
     };
-    const tick = () => { if (!shown) return; const p = target == null ? V.currentTime : target, d = isFinite(V.duration) ? V.duration : 0; $('.tl', o).innerHTML = `<span>${dur(p)}</span><div class="bar"><b style="width:${d ? 100 * p / d : 0}%"></b></div><span>${dur(d)}</span>`; if (pp) pp.textContent = V.paused ? '▶ ' + tr('Lecture') : '⏸ ' + tr('Pause'); };
+    const tick = () => { if (!shown) return; const p = target == null ? Player.pos() : target, d = isFinite(Player.len()) ? Player.len() : 0; $('.tl', o).innerHTML = `<span>${dur(p)}</span><div class="bar"><b style="width:${d ? 100 * p / d : 0}%"></b></div><span>${dur(d)}</span>`; if (pp) pp.textContent = V.paused ? '▶ ' + tr('Lecture') : '⏸ ' + tr('Pause'); };
     const wake = () => { clearTimeout(t); t = setTimeout(() => { if (!dialogOpen() && !V.paused) hideO(); else wake(); }, 5000); };
     const hideO = () => { o.replaceChildren(); shown = 0; cur = null; };
     const showO = () => {
@@ -469,8 +473,8 @@ const Screens = {
     };
     const toggle = () => { V.paused ? V.play() : V.pause(); save(); setTimeout(tick, 60); showO(); };
     const seek = s => {
-      if (!isFinite(V.duration) || !Player.started) return; showO(); target = Math.max(0, Math.min(V.duration - 5, (target == null ? V.currentTime : target) + s)); tick();
-      clearTimeout(seekT); seekT = setTimeout(() => { V.currentTime = target; target = null; n = 0; }, 500);
+      if (!isFinite(Player.len()) || !Player.started) return; showO(); target = Math.max(0, Math.min(Player.len() - 5, (target == null ? Player.pos() : target) + s)); tick();
+      clearTimeout(seekT); seekT = setTimeout(() => { Player.seekTo(target); target = null; n = 0; }, Player.conv ? 900 : 500);
     };
     const next = () => { save(); const [e, ...r] = a.next; const s = a.title.split(' · ')[0]; A.stack.pop(); go('player', { it: e, sk: a.sk, title: `${s} · S${e.season}E${e.number}`, url: e.url, at: 0, next: r }); };
     Player.onEnd = () => { const m = S.get('pos', {}); delete m[a.it.key]; S.set('pos', m); if (a.next && a.next.length) next(); else back(); };

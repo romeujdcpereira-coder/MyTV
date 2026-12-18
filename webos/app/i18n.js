@@ -1188,5 +1188,30 @@ window.I18N={
 "server unreachable",
 "servidor inaccesible",
 "servidor inacessível"
+],
+"Conversion du son…": [
+"Converting the sound…",
+"Convirtiendo el sonido…",
+"A converter o som…"
+],
+"convertisseur : %s": [
+"converter: %s",
+"conversor: %s",
+"conversor: %s"
+],
+"le convertisseur ne démarre pas": [
+"the converter doesn't start",
+"el conversor no arranca",
+"o conversor não arranca"
+],
+"le convertisseur ne répond pas": [
+"the converter doesn't answer",
+"el conversor no responde",
+"o conversor não responde"
+],
+"la télé refuse aussi le flux converti": [
+"the TV also refuses the converted stream",
+"el televisor también rechaza el flujo convertido",
+"a TV também recusa o fluxo convertido"
 ]
 };
