@@ -7,6 +7,6 @@ Même appli que la version Android, écrite pour les TV LG. Aucune chaîne n'est
 - **`SHELL` dans `app/version.js`** : à augmenter seulement si `index.html`, `boot.js`, `hls.min.js` ou les polices changent. Il faut alors réinstaller le `.ipk`.
 - **Version perso** : fabriquée avec la liste des secrets GitHub, publiée uniquement dans le dépôt privé.
 
-- **Convertisseur du son** (`service/`) : la TV ne lit pas le son DTS ou TrueHD des films. Un petit service installé avec l'appli le convertit en Dolby Digital avec ffmpeg, téléchargé par la fabrication (versions 32 et 64 bits).
+- **Convertisseur du son** (`service/`) : la TV ne lit pas le son DTS ou TrueHD des films. Un petit service installé avec l'appli le convertit en Dolby Digital avec un ffmpeg minimal fabriqué par GitHub (`tools/build-ffmpeg.sh`, versions 32 et 64 bits, 3,5 Mo chacune).
 
-Composants libres : hls.js (Apache 2.0), polices Roboto et Noto (SIL OFL 1.1), ffmpeg (GPL, builds statiques johnvansickle.com / BtbN).
+Composants libres : hls.js (Apache 2.0), polices Roboto et Noto (SIL OFL 1.1), ffmpeg (LGPL, fabriqué au minimum par `tools/build-ffmpeg.sh`).

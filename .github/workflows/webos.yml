@@ -30,21 +30,24 @@ jobs:
       - name: Check code
         run: for f in webos/app/*.js webos/service/*.js; do node --check "$f"; done
 
-      # ffmpeg pour le convertisseur du son, 32 et 64 bits : la TV prend celui qui marche.
-      - name: Download ffmpeg
+      # ffmpeg minimal pour le convertisseur du son, 32 et 64 bits : la TV prend celui qui marche.
+      - name: Cache ffmpeg
+        id: ffcache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ff
+          key: ffmpeg-n7.1-${{ hashFiles('webos/tools/build-ffmpeg.sh') }}
+
+      - name: Build ffmpeg
+        if: steps.ffcache.outputs.cache-hit != 'true'
         run: |
           set -e
-          get() { for u in "$@"; do curl -fsSL --retry 3 -o ff.tar.xz "$u" && return 0; done; return 1; }
+          pip install --quiet ziglang==0.13.0
+          git clone -q --depth 1 --branch n7.1 https://github.com/FFmpeg/FFmpeg.git "$RUNNER_TEMP/ffsrc"
           mkdir -p "$RUNNER_TEMP/ff/armhf" "$RUNNER_TEMP/ff/arm64"
-          for a in armhf arm64; do
-            urls="https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-$a-static.tar.xz"
-            [ $a = arm64 ] && urls="$urls https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linuxarm64-gpl.tar.xz"
-            if get $urls; then
-              tar -xJf ff.tar.xz --wildcards '*/ffmpeg' --strip-components=1 -C "$RUNNER_TEMP/ff/$a" 2>/dev/null || tar -xJf ff.tar.xz --wildcards '*/bin/ffmpeg' --strip-components=2 -C "$RUNNER_TEMP/ff/$a"
-              chmod 755 "$RUNNER_TEMP/ff/$a/ffmpeg"; file "$RUNNER_TEMP/ff/$a/ffmpeg"; rm ff.tar.xz
-            else echo "::warning::ffmpeg $a introuvable"; rmdir "$RUNNER_TEMP/ff/$a"; fi
-          done
-          ls "$RUNNER_TEMP/ff"/*/ffmpeg
+          bash webos/tools/build-ffmpeg.sh "$RUNNER_TEMP/ffsrc" arm "$RUNNER_TEMP/ff/armhf/ffmpeg"
+          bash webos/tools/build-ffmpeg.sh "$RUNNER_TEMP/ffsrc" aarch64 "$RUNNER_TEMP/ff/arm64/ffmpeg"
+          file "$RUNNER_TEMP"/ff/*/ffmpeg
 
       # Verifie que les guides portugais integres ont bien des programmes en ce moment (n'arrete pas la fabrication).
       - name: Check Portuguese guides
