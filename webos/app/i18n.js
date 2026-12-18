@@ -1123,5 +1123,70 @@ window.I18N={
 "The TV refuses this file (%s format, code %s)",
 "El televisor rechaza este archivo (formato %s, código %s)",
 "A TV recusa este ficheiro (formato %s, código %s)"
+],
+"Analyse du fichier…": [
+"Checking the file…",
+"Analizando el archivo…",
+"A analisar o ficheiro…"
+],
+"La télé refuse ce fichier": [
+"The TV refuses this file",
+"El televisor rechaza este archivo",
+"A TV recusa este ficheiro"
+],
+"raison : %s": [
+"reason: %s",
+"motivo: %s",
+"motivo: %s"
+],
+"format refusé": [
+"format refused",
+"formato rechazado",
+"formato recusado"
+],
+"fichier non ouvert": [
+"file not opened",
+"archivo no abierto",
+"ficheiro não aberto"
+],
+"pas de réponse": [
+"no answer",
+"sin respuesta",
+"sem resposta"
+],
+"serveur %s": [
+"server %s",
+"servidor %s",
+"servidor %s"
+],
+"redirigé": [
+"redirected",
+"redirigido",
+"redirecionado"
+],
+"connexion refusée (une seule connexion autorisée ?)": [
+"connection refused (only one connection allowed?)",
+"conexión rechazada (¿solo una conexión permitida?)",
+"ligação recusada (só uma ligação permitida?)"
+],
+"fichier vide": [
+"empty file",
+"archivo vacío",
+"ficheiro vazio"
+],
+"format inconnu": [
+"unknown format",
+"formato desconocido",
+"formato desconhecido"
+],
+"son DTS/TrueHD : cause probable": [
+"DTS/TrueHD sound: likely cause",
+"sonido DTS/TrueHD: causa probable",
+"som DTS/TrueHD: causa provável"
+],
+"serveur injoignable": [
+"server unreachable",
+"servidor inaccesible",
+"servidor inacessível"
 ]
 };

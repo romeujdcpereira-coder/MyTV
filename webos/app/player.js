@@ -25,7 +25,7 @@ const Player = {
     if (x && !/^mp4$/i.test(x) && /\/(movie|series)\//.test(url)) c.push({ u: url.replace(/\.\w+(\?|$)/, '.mp4$1') });   // certains serveurs convertissent à la demande
     this.start(item, c, false, at || 0);
   },
-  start(item, cands, live, at) { this.err = 0; this.item = item; this.cands = cands; this.live = live; this.at = at; this.n = 0; this.tries = 0; this.started = false; this.failed = false; this.go(); },
+  start(item, cands, live, at) { this.err = 0; this.why = ''; this.item = item; this.cands = cands; this.live = live; this.at = at; this.n = 0; this.tries = 0; this.started = false; this.failed = false; this.go(); },
   go() {
     clearTimeout(this.timer); clearInterval(this.watch); Shift.stop(); this.frozen = 0;
     this.unload();                             // beaucoup d'abonnements n'autorisent qu'une connexion : on libère avant
@@ -34,25 +34,30 @@ const Player = {
     const x = (u.split('?')[0].match(/\.(\w+)$/) || [])[1];
     const t = { m3u8: 'application/vnd.apple.mpegurl', ts: 'video/mp2t', mp4: 'video/mp4', mkv: 'video/x-matroska' }[(x || '').toLowerCase()];
     if (t && typed && window.PalmSystem) s.type = t;
-    s.onerror = () => this.fail(s);
+    s.onerror = () => { this.why = 'src'; this.fail(s); };
     this.src = s; this.started = false;
     V.append(s); V.style.display = 'block'; V.load();
     this.msg(this.tries ? tr('Nouvel essai…') : tr('Connexion…'));
     const p = V.play(); if (p) p.catch(() => {});
-    this.timer = setTimeout(() => this.fail(s), this.live ? 15000 : 40000);
+    this.timer = setTimeout(() => { this.why = 'timeout'; this.fail(s); }, this.live ? 15000 : 40000);
   },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
-    if (V.error) this.err = V.error.code;  // erreur d'une chaîne déjà quittée
+    if (V.error) { this.err = V.error.code; this.why = 'media'; }  // erreur d'une chaîne déjà quittée
     clearTimeout(this.timer); clearInterval(this.watch);
-    if (this.n < this.cands.length - 1) { this.n++; this.go(); return; }
+    if (this.n < this.cands.length - 1) {
+      this.n++;
+      if (this.live) this.go(); else { this.unload(); this.src = null; const it = this.item; this.timer = setTimeout(() => { if (this.item === it) this.go(); }, 1500); }   // l'abonnement libère sa connexion
+      return;
+    }
     if (this.tries < (this.live ? 2 : 1)) {
       this.tries++; this.n = 0; if (!this.live && V.currentTime > 5) this.at = V.currentTime;
       this.msg(tr('Nouvel essai…')); this.src = null; this.timer = setTimeout(() => this.go(), 2000); return;
     }
     this.src = null; this.unload(); this.failed = true;
-    const u = this.cands[0].u || this.cands[0], x = ((u.split('?')[0].match(/\.(\w+)$/) || [])[1] || '?').toUpperCase();
-    this.msg(this.live ? tr('Ce flux ne peut pas être lu sur cette télé') : this.err === 2 ? tr('Le serveur a coupé la connexion (fichier %s). Réessaie dans un moment.', x) : tr('La télé refuse ce fichier (format %s, code %s)', x, this.err || 0));
+    if (this.live) { this.msg(tr('Ce flux ne peut pas être lu sur cette télé')); return; }
+    const u = this.cands[0].u || this.cands[0], it = this.item; this.msg(tr('Analyse du fichier…'));
+    probe(u).then(d => { if (this.item === it && this.failed) this.msg(tr('La télé refuse ce fichier') + '\n' + [d, tr('raison : %s', { media: tr('format refusé') + ' (' + this.err + ')', src: tr('fichier non ouvert'), timeout: tr('pas de réponse') }[this.why] || '?')].join('  ·  ')); });
   },
   // ----- pause du direct -----
   get paused() { return this.live && !!this.item && (this.frozen > 0 || Shift.on && Shift.pausedAt > 0); },
@@ -98,3 +103,27 @@ V.onwaiting = () => { if (Player.started) Player.msg('…'); };
 V.ontimeupdate = () => { if (Player.started && $('#vmsg').textContent === '…') Player.msg(''); };
 V.onerror = () => Player.fail(Player.src);
 V.onended = () => { if (Player.live) Player.fail(Player.src); else if (Player.onEnd) Player.onEnd(); };
+
+/** Lit le début d'un film pour dire ce qu'il contient (serveur, format, codecs). */
+function probe(url) {
+  return new Promise(ok => {
+    const x = new XMLHttpRequest(), host = h => { try { return new URL(h).host; } catch (e) { return '?'; } };
+    x.open('GET', url); x.responseType = 'arraybuffer'; x.timeout = 20000;
+    try { x.setRequestHeader('Range', 'bytes=0-524287'); } catch (e) { /* rien */ }
+    x.onload = () => {
+      const b = new Uint8Array(x.response || new ArrayBuffer(0)), t = new TextDecoder('latin1').decode(b), out = [tr('serveur %s', x.status)];
+      if (x.responseURL && host(x.responseURL) !== host(url)) out.push(tr('redirigé'));
+      if (x.status >= 400 || !b.length) { out.push(x.status === 401 || x.status === 403 || x.status === 458 ? tr('connexion refusée (une seule connexion autorisée ?)') : tr('fichier vide')); ok(out.join('  ·  ')); return; }
+      const k = new Set();
+      if (b[0] === 0x1a && b[1] === 0x45) { k.add('MKV'); for (const m of t.matchAll(/[VA]_(MPEG4\/ISO\/AVC|MPEGH\/ISO\/HEVC|AV1|VP9|MPEG2|MS\/VFW\/FOURCC|AAC|AC3|EAC3|DTS|TRUEHD|MLP|OPUS|VORBIS|FLAC|MPEG\/L3|MPEG\/L2|PCM\/INT\/LIT)/g)) k.add(m[0]); }
+      else if (t.slice(4, 8) === 'ftyp') { k.add('MP4'); for (const m of t.matchAll(/(avc1|hvc1|hev1|dvh1|av01|mp4a|ac-3|ec-3|dtsc|dtsh|dtsl|Opus)/g)) k.add(m[0]); }
+      else if (t.startsWith('RIFF')) k.add('AVI'); else if (b[0] === 0x47) k.add('TS'); else k.add(tr('format inconnu'));
+      const nice = { V_MPEG4_ISO_AVC: 'H.264', V_MPEGH_ISO_HEVC: 'HEVC', avc1: 'H.264', hvc1: 'HEVC', hev1: 'HEVC', dvh1: 'Dolby Vision', A_AC3: 'AC3', A_EAC3: 'E-AC3', 'ac-3': 'AC3', 'ec-3': 'E-AC3', A_AAC: 'AAC', mp4a: 'AAC', A_DTS: 'DTS', dtsc: 'DTS', dtsh: 'DTS-HD', dtsl: 'DTS-HD', A_TRUEHD: 'TrueHD' };
+      out.push([...k].map(c => nice[c.replace(/\//g, '_')] || c.replace(/^[VA]_/, '')).join(' '));
+      if (k.has('A_DTS') || k.has('dtsc') || k.has('dtsh') || k.has('dtsl') || k.has('A_TRUEHD')) out.push(tr('son DTS/TrueHD : cause probable'));
+      ok(out.join('  ·  '));
+    };
+    x.onerror = x.ontimeout = () => ok(tr('serveur injoignable'));
+    x.send();
+  });
+}
