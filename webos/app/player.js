@@ -23,7 +23,7 @@ const Player = {
   playVod(item, url, at) {
     if (Svc.ok() && /\.(mkv|avi|mp4|m4v)(\?|$)/i.test(url)) {           // son DTS, TrueHD… : la TV ne le lit pas, on convertit d'emblée
       this.start(item, [{ u: url }], false, at || 0, true); this.msg(tr('Connexion…'));
-      probe(url, 8000).then(d => { if (this.item !== item) return; if (d.bad) this.playConv(); else { this.playVod2(item, url, at); } });
+      probe(url, 8000).then(d => { if (this.item !== item) return; if (d.tenbit) { this.failed = true; this.msg(tr('Ce film ne peut pas être lu sur cette TV') + '\n' + d.text + '\n' + tr('Il se lit sur la Shield ou le téléphone.')); return; } if (d.bad) this.playConv(); else { this.playVod2(item, url, at); } });
       return;
     }
     this.playVod2(item, url, at);
@@ -202,9 +202,21 @@ function probe(url, timeout) {
       else if (t.startsWith('RIFF')) k.add('AVI'); else if (b[0] === 0x47) k.add('TS'); else k.add(tr('format inconnu'));
       const nice = { V_MPEG4_ISO_AVC: 'H.264', V_MPEGH_ISO_HEVC: 'HEVC', avc1: 'H.264', hvc1: 'HEVC', hev1: 'HEVC', dvh1: 'Dolby Vision', A_AC3: 'AC3', A_EAC3: 'E-AC3', 'ac-3': 'AC3', 'ec-3': 'E-AC3', A_AAC: 'AAC', mp4a: 'AAC', A_DTS: 'DTS', dtsc: 'DTS', dtsh: 'DTS-HD', dtsl: 'DTS-HD', A_TRUEHD: 'TrueHD' };
       out.push([...k].map(c => nice[c.replace(/\//g, '_')] || c.replace(/^[VA]_/, '')).join(' '));
+      // Profil H.264 : le 10 bits (High 10) et le 4:2:2 / 4:4:4 ne sont pas décodés par les TV LG.
+      let prof = 0;
+      const at = Math.max(t.indexOf('V_MPEG4/ISO/AVC'), t.indexOf('avcC'));
+      if (at >= 0) {
+        if (t.startsWith('avcC', at)) prof = b[at + 5];
+        else for (let i = at; i < Math.min(b.length - 12, at + 400); i++) if (b[i] === 0x63 && b[i + 1] === 0xA2) {
+          let n = 1; while (n < 8 && !(b[i + 2] & (0x80 >> (n - 1)))) n++;
+          if (b[i + 2 + n] === 1) { prof = b[i + 3 + n]; break; }
+        }
+      }
+      const tenbit = [110, 122, 244].includes(prof);
+      if (tenbit) out.push(tr('image H.264 10 bits : la TV LG ne sait pas la décoder'));
       const bad = ['A_DTS', 'dtsc', 'dtsh', 'dtsl', 'A_TRUEHD', 'A_MLP', 'A_PCM/INT/LIT', 'A_FLAC', 'A_OPUS', 'A_VORBIS'].some(c => k.has(c));
       if (bad) out.push(tr('son DTS/TrueHD : cause probable'));
-      ok({ text: out.join('  ·  '), bad });
+      ok({ text: out.join('  ·  '), bad, tenbit });
     };
     x.onerror = x.ontimeout = () => ok({ text: tr('serveur injoignable'), bad: false });
     x.send();

@@ -1228,5 +1228,20 @@ window.I18N={
 "not available",
 "no disponible",
 "indisponível"
+],
+"image H.264 10 bits : la TV LG ne sait pas la décoder": [
+"10-bit H.264 picture: the LG TV can't decode it",
+"imagen H.264 de 10 bits: el televisor LG no puede decodificarla",
+"imagem H.264 de 10 bits: a TV LG não consegue descodificá-la"
+],
+"Ce film ne peut pas être lu sur cette TV": [
+"This film can't be played on this TV",
+"Esta película no se puede reproducir en este televisor",
+"Este filme não pode ser reproduzido nesta TV"
+],
+"Il se lit sur la Shield ou le téléphone.": [
+"It plays on the Shield or the phone.",
+"Se reproduce en la Shield o el teléfono.",
+"Reproduz-se na Shield ou no telemóvel."
 ]
 };
