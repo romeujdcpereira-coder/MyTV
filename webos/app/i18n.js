@@ -1213,5 +1213,10 @@ window.I18N={
 "the TV also refuses the converted stream",
 "el televisor también rechaza el flujo convertido",
 "a TV também recusa o fluxo convertido"
+],
+"la TV a demandé %d fois (%d Ko)": [
+"the TV asked %d times (%d KB)",
+"el televisor pidió %d veces (%d KB)",
+"a TV pediu %d vezes (%d KB)"
 ]
 };

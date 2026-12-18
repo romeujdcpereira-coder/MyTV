@@ -16,7 +16,7 @@ cd "$W" && "$SRC/configure" --enable-cross-compile --arch=$A --target-os=linux \
   --disable-everything --disable-autodetect --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-stripping --disable-x86asm \
   --enable-small --enable-network --enable-protocol=http,tcp,pipe,file \
   --enable-demuxer=matroska,mov,avi,mpegts,flv,aac,ac3,eac3,dts,truehd \
-  --enable-muxer=mpegts \
+  --enable-muxer=mpegts,hls \
   --enable-parser=h264,hevc,aac,ac3,dca,mlp,mpegaudio,mpeg4video,av1,vp9,opus,vorbis,flac \
   --enable-decoder=dca,truehd,mlp,aac,ac3,eac3,mp3,mp2,flac,opus,vorbis,pcm_s16le,pcm_s24le,pcm_s32le,pcm_s16be,pcm_s24be \
   --enable-encoder=ac3,ac3_fixed \

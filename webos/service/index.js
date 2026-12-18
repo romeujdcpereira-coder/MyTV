@@ -15,7 +15,7 @@ var urlm = require('url');
 
 var UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0 Safari/537.36 MyTV';
 var COPY = { aac: 1, ac3: 1, eac3: 1, mp3: 1, mp2: 1 };
-var server = null, port = 0, bin = null, binErr = '', job = null, log = [];
+var server = null, port = 0, bin = null, binErr = '', job = null, log = [], hls = null, stat = { reqs: 0, bytes: 0, err: '' };
 
 function note(s) { log.push(new Date().toISOString().slice(11, 19) + ' ' + s); if (log.length > 60) log.shift(); }
 
@@ -58,6 +58,69 @@ function json(res, code, o) {
 
 function stopJob() { if (job) { try { job.kill('SIGKILL'); } catch (e) { /* déjà fini */ } job = null; } }
 
+/** Dossier où ranger les morceaux HLS (il faut pouvoir y écrire). */
+function workDir() {
+  var c = ['/media/developer/temp/mytv-hls', path.join(require('os').tmpdir(), 'mytv-hls'), path.join(__dirname, 'hls')];
+  for (var i = 0; i < c.length; i++) {
+    try { try { fs.mkdirSync(c[i]); } catch (e) { /* existe */ } fs.writeFileSync(path.join(c[i], '.w'), '1'); return c[i]; } catch (e) { /* suivant */ }
+  }
+  return null;
+}
+function clean(d) { try { fs.readdirSync(d).forEach(function (f) { try { fs.unlinkSync(path.join(d, f)); } catch (e) { /* rien */ } }); } catch (e) { /* rien */ } }
+
+function audioArgs(q) {
+  var a = Math.max(0, parseInt(q.a, 10) || 0), ch = +q.ch || 2, o = ['-map', '0:v:0', '-map', '0:a:' + a + '?', '-c:v', 'copy'];
+  if (COPY[q.c]) o.push('-c:a', 'copy'); else { o.push('-c:a', 'ac3', '-b:a', ch > 2 ? '640k' : '256k'); if (ch > 6) o.push('-ac', '6'); }
+  return o.concat(['-sn', '-dn', '-max_muxing_queue_size', '4096']);
+}
+function inputArgs(q) {
+  var ss = Math.max(0, +q.ss || 0), o = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-user_agent', UA, '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'];
+  if (ss > 0) o.push('-ss', String(ss));
+  return o;
+}
+
+/** Lance une conversion en HLS (le format que la TV lit le mieux) ; répond quand les premiers morceaux sont prêts. */
+function hlsStart(q, res) {
+  stopJob();
+  var d = workDir(); if (!d) { json(res, 500, { error: 'aucun dossier inscriptible' }); return; }
+  clean(d);
+  var id = String(Date.now()), args = inputArgs(q).concat(['-readrate', '1', '-readrate_initial_burst', '30', '-i', q.u]).concat(audioArgs(q))
+    .concat(['-f', 'hls', '-hls_time', '4', '-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file',
+      '-hls_segment_filename', path.join(d, 's%05d.ts'), path.join(d, 'p.m3u8')]);
+  var p = job = cp.spawn(bin, args), err = '', done = false, t0 = Date.now();
+  hls = { id: id, dir: d, last: -1 }; stat = { reqs: 0, bytes: 0, err: '' };
+  note('hls ss=' + (q.ss || 0) + ' a=' + q.a + ' c=' + q.c + ' dans ' + d);
+  p.stderr.on('data', function (x) { if (err.length < 4000) err += x; });
+  p.on('error', function (e) { finish(500, { error: 'ffmpeg : ' + e.message }); });
+  p.on('close', function (code) { if (job === p) job = null; if (code) { stat.err = err.trim().split('\n').pop() || 'code ' + code; note('fin ' + code + ' ' + stat.err); } finish(502, { error: stat.err || 'ffmpeg arrêté' }); });
+  function finish(c, o) { if (done) return; done = true; json(res, c, o); }
+  (function wait() {
+    if (done) return;
+    var n = 0; try { n = (fs.readFileSync(path.join(d, 'p.m3u8'), 'utf8').match(/#EXTINF/g) || []).length; } catch (e) { /* pas encore */ }
+    if (n >= 2) { note('prêt en ' + (Date.now() - t0) + ' ms'); finish(200, { id: id }); return; }
+    if (Date.now() - t0 > 45000) { finish(504, { error: 'conversion trop lente' }); return; }
+    setTimeout(wait, 300);
+  })();
+}
+function hlsFile(name, res) {
+  if (!hls || !/^(p\.m3u8|s\d{5}\.ts)$/.test(name)) { json(res, 404, { error: 'absent' }); return; }
+  stat.reqs++;
+  var f = path.join(hls.dir, name);
+  fs.readFile(f, function (e, b) {
+    if (e) { json(res, 404, { error: 'absent' }); return; }
+    if (name === 'p.m3u8') {
+      b = Buffer.from(String(b).replace('#EXTM3U', '#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES'));   // commencer au début, pas au bout
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': b.length, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+      res.end(b); return;
+    }
+    stat.bytes += b.length;
+    var i = +name.slice(1, 6);
+    if (i > hls.last) { hls.last = i; for (var k = i - 8; k >= 0 && k > i - 40; k--) try { fs.unlinkSync(path.join(hls.dir, 's' + ('0000' + k).slice(-5) + '.ts')); } catch (x) { /* déjà parti */ } }
+    res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': b.length, 'Access-Control-Allow-Origin': '*' });
+    res.end(b);
+  });
+}
+
 function probe(u, res) {
   stopJob();                                   // une seule connexion au fournisseur à la fois
   var out = '', p = cp.spawn(bin, ['-hide_banner', '-nostdin', '-user_agent', UA, '-i', u]);
@@ -77,7 +140,7 @@ function probe(u, res) {
 }
 
 function stream(q, req, res) {
-  stopJob();
+  stopJob(); stat = { reqs: 1, bytes: 0, err: '' };
   var a = Math.max(0, parseInt(q.a, 10) || 0), ss = Math.max(0, +q.ss || 0), ch = +q.ch || 2;
   var args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-user_agent', UA,
     '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'];
@@ -89,23 +152,26 @@ function stream(q, req, res) {
   var p = job = cp.spawn(bin, args), err = '', sent = false;
   note('lecture ss=' + ss + ' a=' + a + ' c=' + q.c);
   p.stderr.on('data', function (d) { if (err.length < 4000) err += d; });
-  p.stdout.once('data', function () { sent = true; });
+  p.stdout.on('data', function (d) { sent = true; stat.bytes += d.length; });
   res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', Connection: 'close' });
   p.stdout.pipe(res);
   p.on('error', function (e) { note('ffmpeg : ' + e.message); res.end(); });
-  p.on('close', function (code) { if (job === p) job = null; if (code && err) note('fin ' + code + ' ' + err.trim().split('\n').pop()); res.end(); });
+  p.on('close', function (code) { if (job === p) job = null; if (code && err) { stat.err = err.trim().split('\n').pop(); note('fin ' + code + ' ' + stat.err); } res.end(); });
   req.on('close', function () { if (job === p) stopJob(); else try { p.kill('SIGKILL'); } catch (e) { /* fini */ } });
 }
 
 function startServer(cb) {
   if (server && port) { cb(null, port); return; }
   server = http.createServer(function (req, res) {
-    var r = urlm.parse(req.url, true), q = r.query;
-    if (r.pathname === '/log') { json(res, 200, { bin: bin, binErr: binErr, arch: process.arch, node: process.version, log: log }); return; }
+    var r = urlm.parse(req.url, true), q = r.query, hm = r.pathname.match(/^\/h\/(\d+)\/([\w.]+)$/);
+    if (r.pathname !== '/log') note(req.method + ' ' + r.pathname + ' ' + String(req.headers['user-agent'] || '').slice(0, 40));
+    if (r.pathname === '/log') { json(res, 200, { bin: bin, binErr: binErr, arch: process.arch, node: process.version, stat: stat, log: log }); return; }
+    if (hm) { if (hls && hls.id === hm[1]) hlsFile(hm[2], res); else json(res, 404, { error: 'ancienne lecture' }); return; }
     if (!findBin()) { json(res, 500, { error: 'ffmpeg : ' + binErr }); return; }
     if (!q.u || !/^https?:\/\//i.test(q.u)) { json(res, 400, { error: 'adresse manquante' }); return; }
     if (r.pathname === '/probe') probe(q.u, res);
     else if (r.pathname === '/t') stream(q, req, res);
+    else if (r.pathname === '/h/start') hlsStart(q, res);
     else json(res, 404, { error: '?' });
   });
   server.on('error', function (e) { note('serveur : ' + e.message); server = null; port = 0; cb(e); });
