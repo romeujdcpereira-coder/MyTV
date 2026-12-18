@@ -1113,5 +1113,15 @@ window.I18N={
 "Portugal TV guide (built in)",
 "Guía TV Portugal (integrada)",
 "Guia TV Portugal (integrado)"
+],
+"Le serveur a coupé la connexion (fichier %s). Réessaie dans un moment.": [
+"The server cut the connection (%s file). Try again in a moment.",
+"El servidor cortó la conexión (archivo %s). Inténtalo de nuevo en un momento.",
+"O servidor cortou a ligação (ficheiro %s). Tenta novamente daqui a pouco."
+],
+"La télé refuse ce fichier (format %s, code %s)": [
+"The TV refuses this file (%s format, code %s)",
+"El televisor rechaza este archivo (formato %s, código %s)",
+"A TV recusa este ficheiro (formato %s, código %s)"
 ]
 };
