@@ -15,7 +15,8 @@ var urlm = require('url');
 
 var UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0 Safari/537.36 MyTV';
 var COPY = { aac: 1, ac3: 1, eac3: 1, mp3: 1, mp2: 1 };
-var server = null, port = 0, bin = null, binErr = '', job = null, log = [], hls = null, stat = { reqs: 0, bytes: 0, err: '' };
+var server = null, port = 0, bin = null, binErr = '', job = null, log = [], hls = null, stat = newStat();
+function newStat() { return { hls: { reqs: 0, bytes: 0, segs: 0 }, ts: { reqs: 0, bytes: 0 }, err: '' }; }
 
 function note(s) { log.push(new Date().toISOString().slice(11, 19) + ' ' + s); if (log.length > 60) log.shift(); }
 
@@ -69,12 +70,13 @@ function workDir() {
 function clean(d) { try { fs.readdirSync(d).forEach(function (f) { try { fs.unlinkSync(path.join(d, f)); } catch (e) { /* rien */ } }); } catch (e) { /* rien */ } }
 
 function audioArgs(q) {
-  var a = Math.max(0, parseInt(q.a, 10) || 0), ch = +q.ch || 2, o = ['-map', '0:v:0', '-map', '0:a:' + a + '?', '-c:v', 'copy'];
-  if (COPY[q.c]) o.push('-c:a', 'copy'); else { o.push('-c:a', 'ac3', '-b:a', ch > 2 ? '640k' : '256k'); if (ch > 6) o.push('-ac', '6'); }
+  // Le son est toujours converti en Dolby Digital 5.1 au plus : pas besoin de connaître la piste d'avance.
+  var a = Math.max(0, parseInt(q.a, 10) || 0), o = ['-map', '0:v:0', '-map', '0:a:' + a + '?', '-c:v', 'copy'];
+  if (COPY[q.c] && q.c !== 'aac') o.push('-c:a', 'copy'); else o.push('-c:a', 'ac3', '-b:a', '640k', '-ac', q.ch && +q.ch <= 2 ? '2' : '6');
   return o.concat(['-sn', '-dn', '-max_muxing_queue_size', '4096']);
 }
 function inputArgs(q) {
-  var ss = Math.max(0, +q.ss || 0), o = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-user_agent', UA, '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'];
+  var ss = Math.max(0, +q.ss || 0), o = ['-hide_banner', '-loglevel', 'info', '-nostdin', '-user_agent', UA, '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'];
   if (ss > 0) o.push('-ss', String(ss));
   return o;
 }
@@ -88,23 +90,24 @@ function hlsStart(q, res) {
     .concat(['-f', 'hls', '-hls_time', '4', '-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file',
       '-hls_segment_filename', path.join(d, 's%05d.ts'), path.join(d, 'p.m3u8')]);
   var p = job = cp.spawn(bin, args), err = '', done = false, t0 = Date.now();
-  hls = { id: id, dir: d, last: -1 }; stat = { reqs: 0, bytes: 0, err: '' };
+  hls = { id: id, dir: d, last: -1 }; if (q.r === '1') stat = newStat();
   note('hls ss=' + (q.ss || 0) + ' a=' + q.a + ' c=' + q.c + ' dans ' + d);
-  p.stderr.on('data', function (x) { if (err.length < 4000) err += x; });
+  p.stderr.on('data', function (x) { if (err.length < 60000) err += x; });
   p.on('error', function (e) { finish(500, { error: 'ffmpeg : ' + e.message }); });
-  p.on('close', function (code) { if (job === p) job = null; if (code) { stat.err = err.trim().split('\n').pop() || 'code ' + code; note('fin ' + code + ' ' + stat.err); } finish(502, { error: stat.err || 'ffmpeg arrêté' }); });
+  p.on('close', function (code) { if (job === p) job = null; if (code && code !== 255) { stat.err = lastErr(err) || 'code ' + code; note('fin ' + code + ' ' + stat.err); } finish(502, { error: stat.err || 'ffmpeg arrêté' }); });
   function finish(c, o) { if (done) return; done = true; json(res, c, o); }
   (function wait() {
     if (done) return;
     var n = 0; try { n = (fs.readFileSync(path.join(d, 'p.m3u8'), 'utf8').match(/#EXTINF/g) || []).length; } catch (e) { /* pas encore */ }
-    if (n >= 2) { note('prêt en ' + (Date.now() - t0) + ' ms'); finish(200, { id: id }); return; }
-    if (Date.now() - t0 > 45000) { finish(504, { error: 'conversion trop lente' }); return; }
+    stat.hls.segs = n;
+    if (n >= 2) { note('prêt en ' + (Date.now() - t0) + ' ms'); var i = info(err); finish(200, { id: id, dur: i.dur, audios: i.audios }); return; }
+    if (Date.now() - t0 > 45000) { finish(504, { error: n ? 'conversion trop lente' : 'le fournisseur n\'envoie rien (connexion déjà prise ?)' }); return; }
     setTimeout(wait, 300);
   })();
 }
 function hlsFile(name, res) {
   if (!hls || !/^(p\.m3u8|s\d{5}\.ts)$/.test(name)) { json(res, 404, { error: 'absent' }); return; }
-  stat.reqs++;
+  stat.hls.reqs++;
   var f = path.join(hls.dir, name);
   fs.readFile(f, function (e, b) {
     if (e) { json(res, 404, { error: 'absent' }); return; }
@@ -113,13 +116,25 @@ function hlsFile(name, res) {
       res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': b.length, 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
       res.end(b); return;
     }
-    stat.bytes += b.length;
+    stat.hls.bytes += b.length;
     var i = +name.slice(1, 6);
     if (i > hls.last) { hls.last = i; for (var k = i - 8; k >= 0 && k > i - 40; k--) try { fs.unlinkSync(path.join(hls.dir, 's' + ('0000' + k).slice(-5) + '.ts')); } catch (x) { /* déjà parti */ } }
     res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': b.length, 'Access-Control-Allow-Origin': '*' });
     res.end(b);
   });
 }
+
+/** Durée et pistes son, lues dans ce qu'écrit ffmpeg en ouvrant le film. */
+function info(out) {
+  out = out.split(/\nOutput #/)[0];                   // seulement le film d'origine, pas la piste convertie
+  var m = out.match(/Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/), audios = [], re = /Stream #0:\d+(?:\[[^\]]*\])?(?:\((\w+)\))?: Audio: (\w+)[^\n]*/g, a;
+  while ((a = re.exec(out))) {
+    var l = a[0], ch = /7\.1/.test(l) ? 8 : /6\.1/.test(l) ? 7 : /5\.1/.test(l) ? 6 : /stereo/.test(l) ? 2 : /mono/.test(l) ? 1 : (+((l.match(/(\d+) channels/) || [])[1]) || 2);
+    audios.push({ lang: a[1] || '', codec: a[2], ch: ch, def: /\(default\)/.test(l) });
+  }
+  return { dur: m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0, audios: audios };
+}
+function lastErr(e) { return (e.split('\n').filter(function (x) { return /error|fail|denied|refused|forbidden|invalid|not found|timed out|\b[45]\d\d\b/i.test(x); }).pop() || e.trim().split('\n').pop() || '').trim().slice(0, 160); }
 
 function probe(u, res) {
   stopJob();                                   // une seule connexion au fournisseur à la fois
@@ -140,7 +155,7 @@ function probe(u, res) {
 }
 
 function stream(q, req, res) {
-  stopJob(); stat = { reqs: 1, bytes: 0, err: '' };
+  stopJob(); if (q.r === '1') stat = newStat(); stat.ts.reqs++;
   var a = Math.max(0, parseInt(q.a, 10) || 0), ss = Math.max(0, +q.ss || 0), ch = +q.ch || 2;
   var args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-user_agent', UA,
     '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5'];
@@ -152,11 +167,11 @@ function stream(q, req, res) {
   var p = job = cp.spawn(bin, args), err = '', sent = false;
   note('lecture ss=' + ss + ' a=' + a + ' c=' + q.c);
   p.stderr.on('data', function (d) { if (err.length < 4000) err += d; });
-  p.stdout.on('data', function (d) { sent = true; stat.bytes += d.length; });
+  p.stdout.on('data', function (d) { sent = true; stat.ts.bytes += d.length; });
   res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', Connection: 'close' });
   p.stdout.pipe(res);
   p.on('error', function (e) { note('ffmpeg : ' + e.message); res.end(); });
-  p.on('close', function (code) { if (job === p) job = null; if (code && err) { stat.err = err.trim().split('\n').pop(); note('fin ' + code + ' ' + stat.err); } res.end(); });
+  p.on('close', function (code) { if (job === p) job = null; if (code && code !== 255 && err) { stat.err = lastErr(err); note('fin ' + code + ' ' + stat.err); } res.end(); });
   req.on('close', function () { if (job === p) stopJob(); else try { p.kill('SIGKILL'); } catch (e) { /* fini */ } });
 }
 

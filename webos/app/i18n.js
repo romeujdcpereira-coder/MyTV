@@ -1218,5 +1218,15 @@ window.I18N={
 "the TV asked %d times (%d KB)",
 "el televisor pidió %d veces (%d KB)",
 "a TV pediu %d vezes (%d KB)"
+],
+"la TV a demandé : HLS %d fois (%d Ko, %d morceaux prêts), TS %d fois (%d Ko)": [
+"the TV asked: HLS %d times (%d KB, %d parts ready), TS %d times (%d KB)",
+"el televisor pidió: HLS %d veces (%d KB, %d partes listas), TS %d veces (%d KB)",
+"a TV pediu: HLS %d vezes (%d KB, %d partes prontas), TS %d vezes (%d KB)"
+],
+"non disponible": [
+"not available",
+"no disponible",
+"indisponível"
 ]
 };

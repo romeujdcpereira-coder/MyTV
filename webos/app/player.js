@@ -71,48 +71,63 @@ const Player = {
     probe(u).then(d => { if (this.item === it && this.failed) this.msg(tr('La télé refuse ce fichier') + '\n' + [d.text, this.convErr ? tr('convertisseur : %s', this.convErr) : '', tr('raison : %s', { media: tr('format refusé') + ' (' + this.err + ')', src: tr('fichier non ouvert'), timeout: tr('pas de réponse') }[this.why] || '?')].filter(Boolean).join('  ·  ')); });
   },
   // ----- films convertis par le service de la TV -----
+  /** Film converti : une seule connexion au fournisseur, la durée et les pistes viennent du convertisseur. */
   async playConv() {
     const it = this.item, u = this.cands[0].u || this.cands[0], at = this.at || 0; this.triedConv = true;
-    clearTimeout(this.timer); this.src = null; this.unload(); this.msg(tr('Conversion du son…'));
-    try {
-      await Svc.ensure(); if (this.item !== it) return;
-      const info = JSON.parse(await Svc.get('/probe?u=' + encodeURIComponent(u))); if (this.item !== it) return;
-      if (info.error) throw new Error(info.error);
-      const A = info.audios || [], pref = (S.get('alang', '') || '').slice(0, 2), d = A.findIndex(x => x.def);
-      const pick = pref && A.some(x => x.lang.slice(0, 2) === pref) ? A.findIndex(x => x.lang.slice(0, 2) === pref) : Math.max(0, d);
-      this.conv = { u, dur: info.dur || 0, audios: A, a: pick, off: 0, modes: ['hls', 'ts'], m: 0, why: [] };
-      this.convGo(at);
-    } catch (e) { if (this.item !== it) return; this.convErr = e.message; this.conv = null; this.failed = true; this.why = this.why || 'src'; this.fail2(); }
+    clearTimeout(this.timer); this.src = null; this.unload(); V.style.display = 'block'; this.msg(tr('Conversion du son…'));
+    try { await Svc.ensure(); } catch (e) { if (this.item !== it) return; this.convErr = e.message; this.failed = true; this.fail2(); return; }
+    if (this.item !== it) return;
+    this.conv = { u, dur: 0, audios: [], a: 0, off: 0, modes: ['hls', 'hlsjs', 'ts'], m: 0, why: [] };
+    await sleep(1500); if (this.item !== it) return;            // laisse le fournisseur fermer la lecture d'essai
+    this.convGo(at);
   },
-  /** Essaie d'abord le HLS (comme le direct), puis le flux MPEG-TS continu. */
+  /** Essaie le HLS lu par la TV, puis le même HLS lu par l'appli, puis un flux MPEG-TS continu. */
   async convGo(ss) {
-    const c = this.conv, x = c.audios[c.a] || {}, it = this.item, run = c.run = (c.run || 0) + 1; c.off = Math.max(0, Math.floor(ss)); this.at = 0;
+    const c = this.conv, x = c.audios[c.a] || {}, it = this.item, run = c.run = (c.run || 0) + 1, mode = c.modes[c.m]; c.off = Math.max(0, Math.floor(ss)); this.at = 0;
     clearTimeout(this.timer); this.src = null; this.unload(); this.started = false; V.style.display = 'block'; this.msg(tr('Conversion du son…'));
-    const q = `u=${encodeURIComponent(c.u)}&ss=${c.off}&a=${c.a}&c=${encodeURIComponent(x.codec || '')}&ch=${x.ch || 2}`, mode = c.modes[c.m];
+    const q = `u=${encodeURIComponent(c.u)}&ss=${c.off}&a=${c.a}&c=${encodeURIComponent(x.codec || '')}&ch=${x.ch || 6}&r=${c.m ? 0 : 1}`;
+    const gone = () => this.item !== it || c.run !== run;
     let url = Svc.base() + '/t?' + q, type = 'video/mp2t';
-    if (mode === 'hls') {
-      try {
-        const r = JSON.parse(await Svc.get('/h/start?' + q)); if (this.item !== it || c.run !== run) return;
-        if (!r.id) throw new Error(r.error || '?');
-        url = Svc.base() + `/h/${r.id}/p.m3u8`; type = 'application/vnd.apple.mpegurl';
-      } catch (e) { if (this.item !== it || c.run !== run) return; c.why.push('HLS : ' + e.message); this.convNext(); return; }
+    if (mode !== 'ts') {
+      if (!(mode === 'hlsjs' && c.hls && c.hls.off === c.off)) {
+        try {
+          const r = JSON.parse(await Svc.get('/h/start?' + q)); if (gone()) return;
+          if (!r.id) throw new Error(r.error || '?');
+          if (r.dur) c.dur = r.dur; if (r.audios && r.audios.length) c.audios = r.audios;
+          c.hls = { url: Svc.base() + `/h/${r.id}/p.m3u8`, off: c.off };
+        } catch (e) { if (gone()) return; c.why.push(mode.toUpperCase() + ' : ' + e.message); this.convNext(); return; }
+      }
+      url = c.hls.url; type = 'application/vnd.apple.mpegurl';
     }
-    const s = document.createElement('source'); s.src = url; if (window.PalmSystem) s.type = type;
-    s.onerror = () => this.convFail(s); this.src = s;
-    V.append(s); V.load(); const p = V.play(); if (p) p.catch(() => {});
-    this.timer = setTimeout(() => this.convFail(s), 60000);
+    const s = { conv: true }; this.src = s;
+    if (mode === 'hlsjs') {
+      if (!window.Hls || !Hls.isSupported()) { c.why.push('HLS.JS : ' + tr('non disponible')); this.convNext(); return; }
+      const h = this.hlsjs = new Hls({ startPosition: 0, enableWorker: false, maxBufferLength: 30 });
+      h.on(Hls.Events.ERROR, (e, d) => { if (d.fatal && this.src === s) { c.detail = d.details + (d.reason ? ' ' + d.reason : ''); this.convFail(s); } });
+      h.on(Hls.Events.MANIFEST_PARSED, () => { const p = V.play(); if (p) p.catch(() => {}); });
+      h.loadSource(url); h.attachMedia(V);
+    } else {
+      const e = document.createElement('source'); e.src = url; if (window.PalmSystem) e.type = type;
+      e.onerror = () => this.convFail(s); V.append(e); V.load(); const p = V.play(); if (p) p.catch(() => {});
+    }
+    this.timer = setTimeout(() => this.convFail(s), 45000);
   },
   convNext() {
-    const c = this.conv;
-    if (c.m < c.modes.length - 1) { c.m++; this.convGo(c.off); return; }
+    const c = this.conv, it = this.item, run = c.run;
+    if (c.m < c.modes.length - 1) { c.m++; const t = c.modes[c.m] === 'hlsjs' && c.hls ? 0 : 4000; setTimeout(() => { if (this.item === it && c.run === run) this.convGo(c.off); }, t); return; }
     clearTimeout(this.timer); this.src = null; this.unload(); this.failed = true;
-    Svc.get('/log').then(t => { try { const j = JSON.parse(t), st = j.stat || {}; c.why.push(tr('la TV a demandé %d fois (%d Ko)', st.reqs || 0, Math.round((st.bytes || 0) / 1024)) + (st.err ? ' · ' + st.err : '')); } catch (e) { /* rien */ } }, () => {})
-      .then(() => { this.convErr = c.why.join(' · ') || tr('la télé refuse aussi le flux converti'); this.fail2(); });
+    Svc.get('/log').then(t => {
+      try {
+        const st = JSON.parse(t).stat || {}, k = v => Math.round((v || 0) / 1024);
+        if (st.hls) c.why.push(tr('la TV a demandé : HLS %d fois (%d Ko, %d morceaux prêts), TS %d fois (%d Ko)', st.hls.reqs, k(st.hls.bytes), st.hls.segs, st.ts.reqs, k(st.ts.bytes)) + (st.err ? ' · ' + st.err : ''));
+        else c.why.push(tr('la TV a demandé %d fois (%d Ko)', st.reqs || 0, k(st.bytes)) + (st.err ? ' · ' + st.err : ''));
+      } catch (e) { /* rien */ }
+    }, () => {}).then(() => { this.convErr = c.why.join(' · ') || tr('la télé refuse aussi le flux converti'); this.fail2(); });
   },
   convFail(s) {
     if (!s || s !== this.src || !this.item || !this.conv) return;
     clearTimeout(this.timer); const c = this.conv;
-    c.why.push(c.modes[c.m].toUpperCase() + ' : ' + (V.error ? tr('format refusé') + ' (' + V.error.code + ')' : tr('pas de réponse')));
+    c.why.push(c.modes[c.m].toUpperCase() + ' : ' + (c.detail || (V.error ? tr('format refusé') + ' (' + V.error.code + ')' : tr('pas de réponse')))); c.detail = '';
     this.src = null; this.unload(); this.convNext();
   },
   /** Message final quand rien n'a marché. */
@@ -120,11 +135,11 @@ const Player = {
     const u = this.cands[0].u || this.cands[0], it = this.item; this.msg(tr('Analyse du fichier…'));
     probe(u).then(d => { if (this.item === it && this.failed) this.msg(tr('La télé refuse ce fichier') + '\n' + [d.text, this.convErr ? tr('convertisseur : %s', this.convErr) : ''].filter(Boolean).join('  ·  ')); });
   },
-  convAudio(i) { if (!this.conv) return; S.set('alang', this.conv.audios[i].lang || ''); this.conv.a = i; this.conv.why = []; this.convGo(this.pos()); },
+  convAudio(i) { const c = this.conv; if (!c) return; c.a = i; c.why = []; c.hls = null; c.m = c.modes[c.m] === 'ts' ? c.m : 0; this.convGo(this.pos()); },
   /** Position et durée, aussi pour un film converti (qui repart de zéro à chaque saut). */
   pos() { return this.conv ? this.conv.off + V.currentTime : V.currentTime; },
   len() { return this.conv ? this.conv.dur || NaN : V.duration; },
-  seekTo(t) { if (this.conv) { this.conv.why = []; this.convGo(t); } else V.currentTime = t; },
+  seekTo(t) { const c = this.conv; if (c) { c.why = []; c.hls = null; if (c.modes[c.m] === 'hlsjs') c.m = 0; this.convGo(t); } else V.currentTime = t; },
 
   // ----- pause du direct -----
   get paused() { return this.live && !!this.item && (this.frozen > 0 || Shift.on && Shift.pausedAt > 0); },
@@ -150,7 +165,7 @@ const Player = {
   },
   goLive() { this.n = 0; this.tries = 0; this.go(); },
   delay() { return this.frozen && !Shift.on ? Date.now() - this.frozen : Shift.delay(V); },
-  unload() { Shift.detach(); V.pause(); V.removeAttribute('src'); V.replaceChildren(); V.load(); },
+  unload() { Shift.detach(); if (this.hlsjs) { try { this.hlsjs.destroy(); } catch (e) { /* rien */ } this.hlsjs = null; } V.pause(); V.removeAttribute('src'); V.replaceChildren(); V.load(); },
   stop() { clearTimeout(this.timer); clearInterval(this.watch); this.src = null; this.item = null; this.conv = null; this.frozen = 0; this.unload(); Shift.stop(); V.style.display = 'none'; this.msg(''); },
   tracks(kind) { const t = kind === 'audio' ? V.audioTracks : V.textTracks; return t ? Array.from(t) : []; },
 };
@@ -168,7 +183,7 @@ V.onplaying = () => {
 };
 V.onwaiting = () => { if (Player.started) Player.msg('…'); };
 V.ontimeupdate = () => { if (Player.started && $('#vmsg').textContent === '…') Player.msg(''); };
-V.onerror = () => { if (Player.conv) Player.convFail(Player.src); else Player.fail(Player.src); };
+V.onerror = () => { if (Player.conv) { if (!Player.hlsjs) Player.convFail(Player.src); } else Player.fail(Player.src); };
 V.onended = () => { if (Player.live) Player.fail(Player.src); else if (Player.onEnd) Player.onEnd(); };
 
 /** Lit le début d'un film pour dire ce qu'il contient (serveur, format, codecs). */
