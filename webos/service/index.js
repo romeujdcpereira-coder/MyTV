@@ -12,6 +12,7 @@ var cp = require('child_process');
 var fs = require('fs');
 var path = require('path');
 var urlm = require('url');
+var https = require('https');
 
 var UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0 Safari/537.36 MyTV';
 var COPY = { aac: 1, ac3: 1, eac3: 1, mp3: 1, mp2: 1 };
@@ -175,6 +176,74 @@ function stream(q, req, res) {
   req.on('close', function () { if (job === p) stopJob(); else try { p.kill('SIGKILL'); } catch (e) { /* fini */ } });
 }
 
+// ---------- direct à travers la TV, avec l'identité d'un autre lecteur ----------
+// Certains fournisseurs ne servent leurs chaînes protégées (sport…) qu'aux lecteurs IPTV connus.
+var UAS = {
+  ott: 'OTT Navigator/1.7.2.2 (Linux;Android 11) ExoPlayerLib/2.15.1',
+  vlc: 'VLC/3.0.21 LibVLC/3.0.21',
+  tivimate: 'TiviMate/5.1.6 (Android 11)',
+  smarters: 'IPTVSmartersPlayer',
+  okhttp: 'okhttp/4.12.0',
+  none: '',
+  mytv: 'MyTV/1.0 (Linux; Android)',
+  tv: UA
+};
+
+/** GET qui suit les redirections ; cb(err, res) avec la réponse finale (corps non lu). */
+function getUp(u, ua, cb, n) {
+  var o; try { o = urlm.parse(u); } catch (e) { cb(e); return; }
+  var mod = o.protocol === 'https:' ? https : http, h = { Accept: '*/*', Connection: 'close' };
+  if (ua) h['User-Agent'] = ua;
+  var rq = mod.get({ protocol: o.protocol, hostname: o.hostname, port: o.port, path: o.path, headers: h, rejectUnauthorized: false }, function (r) {
+    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && (n || 0) < 6) { r.resume(); getUp(urlm.resolve(u, r.headers.location), ua, cb, (n || 0) + 1); return; }
+    r.finalUrl = u; cb(null, r);
+  });
+  rq.on('error', function (e) { cb(e); });
+  return rq;
+}
+
+/** Essaie chaque identité l'une après l'autre (une seule connexion à la fois) : statut et premiers octets. */
+function uaTest(u, list, res) {
+  var out = [], names = (list || 'tv,ott,vlc,tivimate,smarters,okhttp,none,mytv').split(','), i = 0;
+  (function next() {
+    if (i >= names.length) { json(res, 200, { results: out }); return; }
+    var name = names[i++], t0 = Date.now(), done = false, rq;
+    var end = function (r) { if (done) return; done = true; r.ms = Date.now() - t0; r.ua = name; out.push(r); try { rq && rq.abort(); } catch (e) { /* fini */ } setTimeout(next, 300); };
+    var to = setTimeout(function () { end({ status: 0, bytes: 0, err: 'délai' }); }, 6000);
+    rq = getUp(u, UAS[name], function (e, r) {
+      if (e) { clearTimeout(to); end({ status: 0, bytes: 0, err: e.code || e.message }); return; }
+      var got = 0;
+      r.on('data', function (d) { got += d.length; if (got >= 1880) { clearTimeout(to); end({ status: r.statusCode, bytes: got }); } });
+      r.on('end', function () { clearTimeout(to); end({ status: r.statusCode, bytes: got }); });
+      r.on('error', function () { clearTimeout(to); end({ status: r.statusCode, bytes: got, err: 'coupé' }); });
+    });
+  })();
+}
+
+/** Relais : la TV lit 127.0.0.1, le service va chercher le flux avec l'identité choisie. Les listes HLS sont réécrites. */
+function proxy(q, req, res) {
+  var ua = UAS[q.ua] != null ? UAS[q.ua] : UA, rq = getUp(q.u, ua, function (e, r) {
+    if (e) { json(res, 502, { error: e.code || e.message }); return; }
+    var ct = String(r.headers['content-type'] || ''), m3u = /mpegurl/i.test(ct) || /\.m3u8(\?|$)/i.test(r.finalUrl);
+    if (!m3u) {
+      res.writeHead(r.statusCode, { 'Content-Type': ct || 'video/mp2t', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+      r.pipe(res); req.on('close', function () { try { rq.abort(); } catch (x) { /* fini */ } }); return;
+    }
+    var body = ''; r.setEncoding('utf8'); r.on('data', function (d) { body += d; });
+    r.on('end', function () {
+      var me = 'http://127.0.0.1:' + port + '/p?ua=' + encodeURIComponent(q.ua || '') + '&u=';
+      var fix = function (x) { return me + encodeURIComponent(urlm.resolve(r.finalUrl, x.trim())); };
+      var txt = body.split(/\r?\n/).map(function (l) {
+        if (!l.trim()) return l;
+        if (l.charAt(0) === '#') return l.replace(/URI="([^"]+)"/g, function (a, x) { return 'URI="' + fix(x) + '"'; });
+        return fix(l);
+      }).join('\n');
+      res.writeHead(r.statusCode, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+      res.end(txt);
+    });
+  });
+}
+
 function startServer(cb) {
   if (server && port) { cb(null, port); return; }
   server = http.createServer(function (req, res) {
@@ -182,6 +251,7 @@ function startServer(cb) {
     if (r.pathname !== '/log') note(req.method + ' ' + r.pathname + ' ' + String(req.headers['user-agent'] || '').slice(0, 40));
     if (r.pathname === '/log') { json(res, 200, { bin: bin, binErr: binErr, arch: process.arch, node: process.version, stat: stat, log: log }); return; }
     if (hm) { if (hls && hls.id === hm[1]) hlsFile(hm[2], res); else json(res, 404, { error: 'ancienne lecture' }); return; }
+    if ((r.pathname === '/ua' || r.pathname === '/p') && q.u && /^https?:\/\//i.test(q.u)) { if (r.pathname === '/ua') uaTest(q.u, q.l, res); else proxy(q, req, res); return; }
     if (!findBin()) { json(res, 500, { error: 'ffmpeg : ' + binErr }); return; }
     if (!q.u || !/^https?:\/\//i.test(q.u)) { json(res, 400, { error: 'adresse manquante' }); return; }
     if (r.pathname === '/probe') probe(q.u, res);

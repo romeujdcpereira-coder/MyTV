@@ -19,9 +19,14 @@ class Repository(private val context: Context) {
         .followRedirects(true)
         .followSslRedirects(true)
         .addInterceptor { chain ->
-            chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build())
+            val r = chain.request()
+            chain.proceed(if (r.header("User-Agent") != null) r else r.newBuilder().header("User-Agent", userAgent).build())
         }
         .build()
+
+    init {
+        context.getSharedPreferences("mytv", Context.MODE_PRIVATE).getString("ua", null)?.let { if (it.isNotEmpty()) userAgent = it }
+    }
 
     private val xtream = XtreamClient(http)
     private val refreshedThisSession = HashSet<String>()
@@ -303,5 +308,11 @@ class Repository(private val context: Context) {
 
     companion object {
         const val USER_AGENT = "MyTV/1.0 (Linux; Android)"
+
+        /**
+         * Identity sent to the provider. Some providers only serve protected channels (sport…) to
+         * well-known IPTV players: the player switches to one that works and remembers it.
+         */
+        @Volatile var userAgent: String = USER_AGENT
     }
 }

@@ -103,6 +103,7 @@ object PlayerHolder {
             .build()
         p.addListener(object : Player.Listener {
             override fun onRenderedFirstFrame() {
+                firstFrame = true
                 val fps = p.videoFormat?.frameRate ?: -1f
                 if (fps > 0f) onFrameRate?.invoke(fps)
             }
@@ -247,6 +248,7 @@ object PlayerHolder {
         currentUrl = url
         triedHls = false
         error = null
+        watchStart(context, url)
         if (useShift) {
             val f = TimeShift.start(context.applicationContext, http ?: OkHttpClient(), url)
             timeShifted = true
@@ -266,6 +268,50 @@ object PlayerHolder {
         p.setMediaItem(item(url, forceHls = false))
         p.prepare()
         p.playWhenReady = true
+    }
+
+    // ---------- provider that only serves some players ----------
+    private var firstFrame = false
+    private val uaTried = HashSet<String>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val identities = listOf(
+        "OTT Navigator/1.7.2.2 (Linux;Android 11) ExoPlayerLib/2.15.1",
+        "VLC/3.0.21 LibVLC/3.0.21",
+        "TiviMate/5.1.6 (Android 11)",
+        "IPTVSmartersPlayer",
+        "okhttp/4.12.0",
+        com.romeu.mytv.data.Repository.USER_AGENT,
+    )
+
+    /** No picture 12 s after starting a channel: check whether the provider answers another player's identity. */
+    private fun watchStart(context: Context, url: String) {
+        firstFrame = false
+        val ctx = context.applicationContext
+        main.postDelayed({
+            if (currentUrl == url && !firstFrame && !isVlc && uaTried.add(url)) probeIdentity(ctx, url)
+        }, 12_000)
+    }
+
+    private fun answers(client: OkHttpClient, url: String, ua: String): Boolean = try {
+        client.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", ua).build()).execute().use { r ->
+            if (r.code != 200) return@use false
+            val src = r.body?.source() ?: return@use false
+            src.request(1880) || src.buffer.size > 0 && src.buffer.snapshot().utf8().startsWith("#EXTM3U")
+        }
+    } catch (e: Exception) { false }
+
+    private fun probeIdentity(ctx: Context, url: String) {
+        val base = (http ?: OkHttpClient()).newBuilder().callTimeout(6, java.util.concurrent.TimeUnit.SECONDS).build()
+        Thread {
+            val cur = com.romeu.mytv.data.Repository.userAgent
+            if (answers(base, url, cur)) return@Thread
+            val good = identities.firstOrNull { it != cur && answers(base, url, it) } ?: return@Thread
+            com.romeu.mytv.data.Repository.userAgent = good
+            ctx.getSharedPreferences("mytv", Context.MODE_PRIVATE).edit().putString("ua", good).apply()
+            main.post {
+                if (currentUrl == url) { currentUrl = null; endTimeShift(); player?.stop(); playLive(ctx, url) }
+            }
+        }.start()
     }
 
     /** Jumps back to live after a pause. */

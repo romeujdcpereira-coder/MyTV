@@ -16,7 +16,12 @@ const Player = {
     else if ((m = ch.url.match(/^(https?:\/\/[^/]+)\/(?:live\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(ts|m3u8))?$/i))) { const b = `${m[1]}/live/${m[2]}/${m[3]}/${m[4]}`; hls = b + '.m3u8'; ts = b + '.ts'; }
     else return [ch.url];
     const js = window.Hls && Hls.isSupported() && pref !== 'native' && !this.nojs().includes(this.key(ch));
-    const out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
+    let out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
+    const ua = S.get('ua', '');
+    if (ua && Svc.ok() && Svc.port) {   // le fournisseur ne sert que certains lecteurs : on passe par le relais de la TV
+      const p = u => Svc.base() + '/p?ua=' + ua + '&u=' + encodeURIComponent(u);
+      out = [...out.map(c => c.u ? { ...c, u: p(c.u) } : p(c)), hls, ts];
+    }
     if (ch.url && !out.includes(ch.url)) out.push(ch.url);
     return out;
   },
@@ -24,8 +29,17 @@ const Player = {
   nojs() { return S.get('nojs', []); },
   /** Chaîne que hls.js ne sait pas lire (son MP2, AC-3…) : la prochaine fois, lecteur de la TV directement. */
   markNoJs() { const k = this.item && this.key(this.item), l = this.nojs().filter(x => x !== k); if (!k) return; l.unshift(k); S.set('nojs', l.slice(0, 300)); },
-  playLive(ch) { this.start(ch, this.liveUrls(ch), true, 0); },
+  playLive(ch) {
+    this.want = ch;
+    if (S.get('ua', '') && Svc.ok() && !Svc.port) {   // relais pas encore démarré
+      this.stop(); V.style.display = 'block'; this.msg(tr('Connexion…'));
+      Svc.ensure().catch(() => {}).then(() => { if (this.want === ch) this.start(ch, this.liveUrls(ch), true, 0); });
+      return;
+    }
+    this.start(ch, this.liveUrls(ch), true, 0);
+  },
   playVod(item, url, at) {
+    this.want = null;
     if (Svc.ok() && /\.(mkv|avi|mp4|m4v)(\?|$)/i.test(url)) {           // son DTS, TrueHD… : la TV ne le lit pas, on convertit d'emblée
       this.start(item, [{ u: url }], false, at || 0, true); this.msg(tr('Connexion…'));
       probe(url, 8000).then(d => { if (this.item !== item) return; if (d.tenbit) { this.failed = true; this.msg(tr('Ce film ne peut pas être lu sur cette TV') + '\n' + d.text + '\n' + tr('Il se lit sur la Shield ou le téléphone.')); return; } if (d.bad) this.playConv(); else { this.playVod2(item, url, at); } });
@@ -91,6 +105,24 @@ const Player = {
       this.msg(base + '\n' + log + '\n' + srv + (x.status >= 400 || !segs ? '\n' + tr('Le fournisseur ne diffuse pas cette chaîne en ce moment.') : ''));
     };
     x.send();
+    this.uaTry(it);
+  },
+  /** Teste quelles identités de lecteur le serveur accepte ; si une marche, on la garde et on relance la chaîne. */
+  async uaTry(it) {
+    if (!Svc.ok() || this.uaTried === this.key(it)) return;
+    this.uaTried = this.key(it);
+    const c = this.cands.map(c => c.u || c).filter(u => !u.startsWith('http://127.0.0.1'));
+    const u = c.find(u => /\.ts(\?|$)/i.test(u)) || c[0];
+    try {
+      await Svc.ensure(); const r = JSON.parse(await Svc.get('/ua?u=' + encodeURIComponent(u)));
+      if (this.item !== it || !r.results) return;
+      const okk = x => x.status === 200 && x.bytes >= 1880, cur = S.get('ua', '') || 'tv', good = r.results.find(x => okk(x) && x.ua !== cur);
+      const line = r.results.map(x => x.ua + ' ' + (okk(x) ? 'OK' : x.status || x.err)).join(' · ');
+      if (good && !r.results.some(x => okk(x) && x.ua === cur)) {
+        S.set('ua', good.ua === 'tv' ? '' : good.ua); this.msg(tr('Nouvel essai…') + '\n' + line);
+        setTimeout(() => { if (this.item === it) this.playLive(it); }, 1500);
+      } else this.msg($('#vmsg').textContent + '\n' + line);
+    } catch (e) { /* ancien service : pas de test */ }
   },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
