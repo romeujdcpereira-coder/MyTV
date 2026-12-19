@@ -76,15 +76,19 @@ const Xtream = {
     return out;
   },
   async live(p) {
-    const a = (await this.api(p, null)).user_info;
+    const info = await this.api(p, null), a = info.user_info, si = info.server_info || {};
+    // Adresse de diffusion annoncée par le serveur : parfois différente de celle de connexion.
+    const proto = /^https$/i.test(si.server_protocol) ? 'https' : 'http', port = proto === 'https' ? si.https_port : si.port;
+    const alt = txt(si.url) ? `${proto}://${String(si.url).replace(/^https?:\/\//i, '').replace(/\/+$/, '')}${port && !/:\d+$/.test(si.url) && !['80', '443'].includes(String(port)) ? ':' + port : ''}` : null;
     if (!a || String(a.auth) === '0') throw new Error(tr('identifiants refusés par le serveur'));
     const cats = await this.cats(p, 'get_live_categories'), list = arr(await this.api(p, 'get_live_streams'));
     const channels = list.filter(o => o.stream_id != null).map((o, i) => ({
       key: 'x:' + o.stream_id, name: txt(o.name) || '#' + o.stream_id, logo: txt(o.stream_icon), epg: (txt(o.epg_channel_id) || '').trim().toLowerCase() || null,
       group: cats.get(String(o.category_id)) || NO_GROUP, number: +o.num || i + 1, sid: o.stream_id,
+      ...(/^https?:\/\//i.test(txt(o.direct_source) || '') ? { ds: txt(o.direct_source).trim() } : {}),
     }));
     return {
-      channels, groups: this.order(cats, channels), at: Date.now(), v: 2,
+      channels, groups: this.order(cats, channels), at: Date.now(), v: 3, alt,
       account: { active: /^active$/i.test(a.status || ''), status: txt(a.status) || '?', exp: +a.exp_date ? +a.exp_date * 1000 : null, formats: arr(a.allowed_output_formats) },
     };
   },
@@ -166,7 +170,7 @@ function parseM3u(text) {
   const series = [...sm.values()], uniq = a => [...new Set(a.map(i => i.group))];
   for (const k in episodes) episodes[k].sort((a, b) => a.season - b.season || a.number - b.number);
   return {
-    live: { channels, groups: uniq(channels), account: null, at: Date.now(), v: 2, epgUrl },
+    live: { channels, groups: uniq(channels), account: null, at: Date.now(), v: 3, epgUrl },
     vod: { movies, series, episodes, movieGroups: uniq(movies), seriesGroups: uniq(series), at: Date.now() },
   };
 }
@@ -182,7 +186,7 @@ const Repo = {
   },
   async load(p, kind, force) {
     const c = await Cache.get(kind + '_' + p.id);
-    const mode = S.get('refresh', 'daily'), sk = kind + p.id, old = kind === 'live' && c && c.v !== 2;
+    const mode = S.get('refresh', 'daily'), sk = kind + p.id, old = kind === 'live' && c && c.v !== 3;
     const stale = mode === 'manual' ? false : mode === 'start' ? !this.seen.has(sk) : c && Date.now() - c.at > DAY;
     if (c && !force && !stale && !old) return c;
     try {

@@ -17,6 +17,11 @@ const Player = {
     else return [ch.url];
     const js = window.Hls && Hls.isSupported() && pref !== 'native' && !this.nojs().includes(this.key(ch));
     let out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
+    // Autres adresses de la même chaîne : source directe et adresse de diffusion annoncée par le serveur.
+    const extra = [], alt = A.live && A.live.alt, mine = ch.sid != null && Xtream.base(A.pl);
+    if (ch.ds) extra.push(ch.ds);
+    if (alt && mine && alt.toLowerCase() !== mine.toLowerCase()) { const b = `${alt}/live/${Xtream.cred(A.pl)}/${ch.sid}`; extra.push(b + '.ts', b + '.m3u8'); }
+    out = out.concat(extra.filter(u => !out.includes(u)));
     const ua = S.get('ua', '');
     if (ua && Svc.ok() && Svc.port) {   // le fournisseur ne sert que certains lecteurs : on passe par le relais de la TV
       const p = u => Svc.base() + '/p?ua=' + ua + '&u=' + encodeURIComponent(u);
