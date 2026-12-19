@@ -17,6 +17,9 @@ const Player = {
     else return [ch.url];
     const js = window.Hls && Hls.isSupported() && pref !== 'native' && !this.nojs().includes(this.key(ch));
     let out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
+    // Forme courte des listes M3U (sans /live/ ni extension) : certains serveurs ne servent certaines chaînes que comme ça.
+    const plain = { u: ts.replace('/live/', '/').replace(/\.ts$/, ''), mime: 'video/mp2t' };
+    if (S.get('form', '') === 'plain') out.unshift(plain); else out.push(plain);
     // Autres adresses de la même chaîne : source directe et adresse de diffusion annoncée par le serveur.
     const extra = [], alt = A.live && A.live.alt, mine = ch.sid != null && Xtream.base(A.pl);
     if (ch.ds) extra.push(ch.ds);
@@ -67,6 +70,7 @@ const Player = {
     const x = (u.split('?')[0].match(/\.(\w+)$/) || [])[1];
     const t = { m3u8: 'application/vnd.apple.mpegurl', ts: 'video/mp2t', mp4: 'video/mp4', mkv: 'video/x-matroska' }[(x || '').toLowerCase()];
     if (t && typed && window.PalmSystem) s.type = t;
+    if (c.mime && window.PalmSystem) s.type = c.mime;
     s.onerror = () => { this.why = 'src'; this.fail(s); };
     this.src = s; this.started = false;
     V.append(s); V.style.display = 'block'; V.load();
@@ -109,14 +113,13 @@ const Player = {
       if (this.item !== it || !this.failed) return;
       const body = String(x.responseText || ''), segs = (body.match(/#EXTINF/g) || []).length;
       d.srv = x.status ? tr('serveur %s', x.status) + (x.status === 200 ? (/#EXTM3U/.test(body) ? ' · ' + segs + ' ' + tr('morceaux') : ' · ' + tr('réponse vide ou inattendue')) : '') : tr('serveur injoignable');
-      this.render();
+      this.render(); this.uaTry(it);   // après cette requête : une seule connexion autorisée
     };
     x.send();
     if (A.pl && A.pl.type === 'xtream') Xtream.api(A.pl, null, '', 10000).then(r => {    // connexions utilisées par le compte
       const ui = r && r.user_info; if (!ui || this.item !== it || !this.failed) return;
       d.acc = tr('connexions') + ' ' + (ui.active_cons != null ? ui.active_cons : '?') + '/' + (ui.max_connections != null ? ui.max_connections : '?'); this.render();
     }, () => {});
-    this.uaTry(it);
   },
   render() {
     const d = this.diag; if (!d) return;
@@ -125,19 +128,28 @@ const Player = {
   /** Teste quelles identités de lecteur le serveur accepte ; si une marche, on la garde et on relance la chaîne. */
   async uaTry(it) {
     const d = this.diag;
-    if (!Svc.ok()) return;
-    const c = this.cands.map(c => c.u || c).filter(u => !u.startsWith('http://127.0.0.1'));
-    const u = c.find(u => /\.ts(\?|$)/i.test(u)) || c[0];
+    if (!Svc.ok() || !d) return;
+    const raw = this.cands.map(c => c.u || c).filter(u => !u.startsWith('http://127.0.0.1')), ts = raw.find(u => /\/live\/.*\.ts(\?|$)/i.test(u));
+    const forms = ts ? [['live', ts, ''], ['plain', ts.replace('/live/', '/').replace(/\.ts$/, ''), 'tv,ott,vlc,tivimate']] : [['live', raw[0], '']];
+    const okk = x => x.status === 200 && x.bytes >= 1880, lines = [];
     try {
-      await Svc.ensure(); const r = JSON.parse(await Svc.get('/ua?u=' + encodeURIComponent(u)));
-      if (this.item !== it) return;
-      if (!r.results) { d.ua = tr('identités : service de la TV trop ancien, réinstalle la version perso'); this.render(); return; }
-      const okk = x => x.status === 200 && x.bytes >= 1880, cur = S.get('ua', '') || 'tv', good = r.results.find(x => okk(x) && x.ua !== cur);
-      d.ua = tr('identités') + ' : ' + r.results.map(x => x.ua + ' ' + (okk(x) ? 'OK' : x.status || x.err)).join(' · ');
-      if (good && !r.results.some(x => okk(x) && x.ua === cur) && this.uaTried !== this.key(it)) {
-        this.uaTried = this.key(it); S.set('ua', good.ua === 'tv' ? '' : good.ua); this.msg(tr('Nouvel essai…') + '\n' + d.ua);
-        setTimeout(() => { if (this.item === it) this.playLive(it); }, 1500);
-      } else this.render();
+      await Svc.ensure();
+      for (const [form, u, l] of forms) {
+        const r = JSON.parse(await Svc.get('/ua?u=' + encodeURIComponent(u) + (l ? '&l=' + l : '')));
+        if (this.item !== it) return;
+        if (!r.results) { d.ua = tr('identités : service de la TV trop ancien, réinstalle la version perso'); this.render(); return; }
+        lines.push((form === 'plain' ? 'M3U' : 'LIVE') + ' : ' + r.results.map(x => x.ua + ' ' + (okk(x) ? 'OK' : x.status || x.err)).join(' · '));
+        d.ua = tr('identités') + '\n' + lines.join('\n'); this.render();
+        const good = r.results.find(okk);
+        if (good) {
+          const same = (S.get('ua', '') || 'tv') === good.ua && (S.get('form', '') || 'live') === form;
+          if (same || this.uaTried === this.key(it)) return;
+          this.uaTried = this.key(it); S.set('ua', good.ua === 'tv' ? '' : good.ua); S.set('form', form === 'plain' ? 'plain' : '');
+          this.msg(tr('Nouvel essai…') + '\n' + d.ua);
+          setTimeout(() => { if (this.item === it) this.playLive(it); }, 1500);
+          return;
+        }
+      }
     } catch (e) { d.ua = tr('identités') + ' : ' + e.message; this.render(); }
   },
   fail(s) {
@@ -145,7 +157,7 @@ const Player = {
     if (this.conv) { this.convFail(s); return; }
     if (V.error) { this.err = V.error.code; this.why = 'media'; }  // erreur d'une chaîne déjà quittée
     clearTimeout(this.timer); clearInterval(this.watch);
-    if (this.live && this.log) { const c = this.cands[this.n] || '', u = c.u || c; this.log.push((c.js ? 'HLS.JS' : /\.ts(\?|$)/i.test(u) ? 'TS' : 'HLS') + ' : ' + (this.why || '?') + (this.err ? ' ' + this.err : '')); this.err = 0; this.why = ''; }
+    if (this.live && this.log) { const c = this.cands[this.n] || '', u = c.u || c; this.log.push((c.js ? 'HLS.JS' : c.mime ? 'TS2' : /\.ts(\?|$)/i.test(u) ? 'TS' : 'HLS') + ' : ' + (this.why || '?') + (this.err ? ' ' + this.err : '')); this.err = 0; this.why = ''; }
     if (this.n < this.cands.length - 1) {
       this.n++;
       if (this.live) this.go(); else { this.unload(); this.src = null; const it = this.item; this.timer = setTimeout(() => { if (this.item === it) this.go(); }, 1500); }   // l'abonnement libère sa connexion
