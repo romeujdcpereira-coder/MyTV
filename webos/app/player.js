@@ -15,11 +15,15 @@ const Player = {
     if (ch.sid != null) { const b = `${Xtream.base(A.pl)}/live/${Xtream.cred(A.pl)}/${ch.sid}`; hls = b + '.m3u8'; ts = b + '.ts'; }
     else if ((m = ch.url.match(/^(https?:\/\/[^/]+)\/(?:live\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(ts|m3u8))?$/i))) { const b = `${m[1]}/live/${m[2]}/${m[3]}/${m[4]}`; hls = b + '.m3u8'; ts = b + '.ts'; }
     else return [ch.url];
-    const js = window.Hls && Hls.isSupported() && pref !== 'native';
+    const js = window.Hls && Hls.isSupported() && pref !== 'native' && !this.nojs().includes(this.key(ch));
     const out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
     if (ch.url && !out.includes(ch.url)) out.push(ch.url);
     return out;
   },
+  key(ch) { return String(ch.sid != null ? ch.sid : ch.url); },
+  nojs() { return S.get('nojs', []); },
+  /** Chaîne que hls.js ne sait pas lire (son MP2, AC-3…) : la prochaine fois, lecteur de la TV directement. */
+  markNoJs() { const k = this.item && this.key(this.item), l = this.nojs().filter(x => x !== k); if (!k) return; l.unshift(k); S.set('nojs', l.slice(0, 300)); },
   playLive(ch) { this.start(ch, this.liveUrls(ch), true, 0); },
   playVod(item, url, at) {
     if (Svc.ok() && /\.(mkv|avi|mp4|m4v)(\?|$)/i.test(url)) {           // son DTS, TrueHD… : la TV ne le lit pas, on convertit d'emblée
@@ -58,16 +62,21 @@ const Player = {
       manifestLoadingMaxRetry: 8, levelLoadingMaxRetry: 8, fragLoadingMaxRetry: 8, manifestLoadingRetryDelay: 1000, levelLoadingRetryDelay: 1000, fragLoadingRetryDelay: 1000 });
     let net = 0, med = 0;
     h.on(Hls.Events.FRAG_BUFFERED, () => { net = 0; });
+    const bad = (why, keep) => { if (this.src !== s) return; this.why = 'hlsjs ' + why; if (!keep) this.markNoJs(); this.fail(s); };
+    h.on(Hls.Events.BUFFER_CODECS, (e, d) => {      // format que la TV refuse par ce chemin : on passe tout de suite à son lecteur
+      for (const k in d) { const t = d[k], ty = t && t.container && (t.codec ? `${t.container};codecs="${t.codec}"` : t.container); if (ty && window.MediaSource && !MediaSource.isTypeSupported(ty)) { bad(k + ' ' + (t.codec || t.container)); return; } }
+    });
     h.on(Hls.Events.ERROR, (e, d) => {
       if (!d.fatal || this.src !== s) return;
       if (d.type === Hls.ErrorTypes.NETWORK_ERROR && net++ < 5 && this.started) { setTimeout(() => { if (this.src === s) h.startLoad(); }, 1500); return; }
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && !this.started) { bad(d.details); return; }
       if (d.type === Hls.ErrorTypes.MEDIA_ERROR && med++ < 3) { h.recoverMediaError(); return; }
       this.why = 'hlsjs ' + d.details; this.fail(s);
     });
     h.on(Hls.Events.MANIFEST_PARSED, () => { const p = V.play(); if (p) p.catch(() => {}); });
     h.loadSource(u); h.attachMedia(V); V.style.display = 'block';
     this.msg(this.tries ? tr('Nouvel essai…') : tr('Connexion…'));
-    this.timer = setTimeout(() => { this.why = 'timeout'; this.fail(s); }, 15000);
+    this.timer = setTimeout(() => bad('timeout', true), 9000);
   },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
