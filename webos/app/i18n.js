@@ -1019,6 +1019,11 @@ window.I18N={
 "El proveedor no emite este canal ahora mismo.",
 "O fornecedor não está a transmitir este canal neste momento."
 ],
+"identités : test en cours…": ["identities: testing…", "identidades: probando…", "identidades: a testar…"],
+"identités : service de la TV trop ancien, réinstalle la version perso": ["identities: TV service too old, reinstall the personal version", "identidades: servicio de la TV antiguo, reinstala la versión personal", "identidades: serviço da TV antigo, reinstala a versão pessoal"],
+"identités": ["identities", "identidades", "identidades"],
+"adresses": ["addresses", "direcciones", "endereços"],
+"connexions": ["connections", "conexiones", "ligações"],
 "Automatique": [
 "Automatic",
 "Automático",

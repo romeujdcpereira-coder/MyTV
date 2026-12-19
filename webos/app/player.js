@@ -99,35 +99,46 @@ const Player = {
   },
   /** Le direct ne démarre pas : on dit ce que chaque essai a donné et ce que répond le serveur. */
   liveFail() {
-    const it = this.item, base = tr('Ce flux ne peut pas être lu sur cette télé'), log = [...new Set(this.log || [])].slice(-6).join(' · ');
-    this.msg(base + '\n' + log);
-    const c = this.cands.map(c => c.u || c), u = c.find(u => /\.m3u8(\?|$)/i.test(u)) || c[0];
+    const it = this.item, d = this.diag = { log: [...new Set(this.log || [])].slice(-6).join(' · '), srv: '…', ua: Svc.ok() ? tr('identités : test en cours…') : '', acc: '', hosts: '' };
+    const raw = this.cands.map(c => c.u || c).filter(u => !u.startsWith('http://127.0.0.1'));
+    d.hosts = tr('adresses') + ' : ' + [...new Set(raw.map(u => { try { return new URL(u).host; } catch (e) { return '?'; } }))].join(', ');
+    this.render();
+    const u = raw.find(u => /\.m3u8(\?|$)/i.test(u)) || raw[0];
     const x = new XMLHttpRequest(); x.open('GET', u); x.timeout = 10000;
     x.onloadend = () => {
       if (this.item !== it || !this.failed) return;
       const body = String(x.responseText || ''), segs = (body.match(/#EXTINF/g) || []).length;
-      const srv = x.status ? tr('serveur %s', x.status) + (x.status === 200 ? (/#EXTM3U/.test(body) ? ' · ' + segs + ' ' + tr('morceaux') : ' · ' + tr('réponse vide ou inattendue')) : '') : tr('serveur injoignable');
-      this.msg(base + '\n' + log + '\n' + srv + (x.status >= 400 || !segs ? '\n' + tr('Le fournisseur ne diffuse pas cette chaîne en ce moment.') : ''));
+      d.srv = x.status ? tr('serveur %s', x.status) + (x.status === 200 ? (/#EXTM3U/.test(body) ? ' · ' + segs + ' ' + tr('morceaux') : ' · ' + tr('réponse vide ou inattendue')) : '') : tr('serveur injoignable');
+      this.render();
     };
     x.send();
+    if (A.pl && A.pl.type === 'xtream') Xtream.api(A.pl, null, '', 10000).then(r => {    // connexions utilisées par le compte
+      const ui = r && r.user_info; if (!ui || this.item !== it || !this.failed) return;
+      d.acc = tr('connexions') + ' ' + (ui.active_cons != null ? ui.active_cons : '?') + '/' + (ui.max_connections != null ? ui.max_connections : '?'); this.render();
+    }, () => {});
     this.uaTry(it);
+  },
+  render() {
+    const d = this.diag; if (!d) return;
+    this.msg([tr('Ce flux ne peut pas être lu sur cette télé'), d.log, [d.srv, d.acc].filter(Boolean).join(' · '), d.hosts, d.ua].filter(Boolean).join('\n'));
   },
   /** Teste quelles identités de lecteur le serveur accepte ; si une marche, on la garde et on relance la chaîne. */
   async uaTry(it) {
-    if (!Svc.ok() || this.uaTried === this.key(it)) return;
-    this.uaTried = this.key(it);
+    const d = this.diag;
+    if (!Svc.ok()) return;
     const c = this.cands.map(c => c.u || c).filter(u => !u.startsWith('http://127.0.0.1'));
     const u = c.find(u => /\.ts(\?|$)/i.test(u)) || c[0];
     try {
       await Svc.ensure(); const r = JSON.parse(await Svc.get('/ua?u=' + encodeURIComponent(u)));
-      if (this.item !== it || !r.results) return;
+      if (this.item !== it) return;
+      if (!r.results) { d.ua = tr('identités : service de la TV trop ancien, réinstalle la version perso'); this.render(); return; }
       const okk = x => x.status === 200 && x.bytes >= 1880, cur = S.get('ua', '') || 'tv', good = r.results.find(x => okk(x) && x.ua !== cur);
-      const line = r.results.map(x => x.ua + ' ' + (okk(x) ? 'OK' : x.status || x.err)).join(' · ');
-      if (good && !r.results.some(x => okk(x) && x.ua === cur)) {
-        S.set('ua', good.ua === 'tv' ? '' : good.ua); this.msg(tr('Nouvel essai…') + '\n' + line);
+      d.ua = tr('identités') + ' : ' + r.results.map(x => x.ua + ' ' + (okk(x) ? 'OK' : x.status || x.err)).join(' · ');
+      if (good && !r.results.some(x => okk(x) && x.ua === cur) && this.uaTried !== this.key(it)) {
+        this.uaTried = this.key(it); S.set('ua', good.ua === 'tv' ? '' : good.ua); this.msg(tr('Nouvel essai…') + '\n' + d.ua);
         setTimeout(() => { if (this.item === it) this.playLive(it); }, 1500);
-      } else this.msg($('#vmsg').textContent + '\n' + line);
-    } catch (e) { /* ancien service : pas de test */ }
+      } else this.render();
+    } catch (e) { d.ua = tr('identités') + ' : ' + e.message; this.render(); }
   },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
