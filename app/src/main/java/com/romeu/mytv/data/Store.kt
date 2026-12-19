@@ -104,6 +104,10 @@ class Store(context: Context) {
         get() = prefs.getString("preset_sig", "") ?: ""
         set(v) = prefs.edit().putString("preset_sig", v).apply()
 
+    var portugalAdded: Boolean
+        get() = prefs.getBoolean("portugal_added", false)
+        set(v) = prefs.edit().putBoolean("portugal_added", v).apply()
+
     var starterAdded: Boolean
         get() = prefs.getBoolean("starter_added", false)
         set(v) = prefs.edit().putBoolean("starter_added", v).apply()

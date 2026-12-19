@@ -190,12 +190,13 @@ var UAS = {
 };
 
 /** GET qui suit les redirections ; cb(err, res) avec la réponse finale (corps non lu). */
-function getUp(u, ua, cb, n) {
+function getUp(u, ua, cb, n, ref) {
   var o; try { o = urlm.parse(u); } catch (e) { cb(e); return; }
   var mod = o.protocol === 'https:' ? https : http, h = { Accept: '*/*', Connection: 'close' };
   if (ua) h['User-Agent'] = ua;
+  if (ref) h.Referer = ref;
   var rq = mod.get({ protocol: o.protocol, hostname: o.hostname, port: o.port, path: o.path, headers: h, rejectUnauthorized: false }, function (r) {
-    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && (n || 0) < 6) { r.resume(); getUp(urlm.resolve(u, r.headers.location), ua, cb, (n || 0) + 1); return; }
+    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && (n || 0) < 6) { r.resume(); getUp(urlm.resolve(u, r.headers.location), ua, cb, (n || 0) + 1, ref); return; }
     r.finalUrl = u; cb(null, r);
   });
   rq.on('error', function (e) { cb(e); });
@@ -222,7 +223,7 @@ function uaTest(u, list, res) {
 
 /** Relais : la TV lit 127.0.0.1, le service va chercher le flux avec l'identité choisie. Les listes HLS sont réécrites. */
 function proxy(q, req, res) {
-  var ua = UAS[q.ua] != null ? UAS[q.ua] : UA, rq = getUp(q.u, ua, function (e, r) {
+  var ua = UAS[q.ua] != null ? UAS[q.ua] : UA, ref = q.ref && /^https?:\/\//.test(q.ref) ? q.ref : '', rq = getUp(q.u, ua, function (e, r) {
     if (e) { json(res, 502, { error: e.code || e.message }); return; }
     var ct = String(r.headers['content-type'] || ''), m3u = /mpegurl/i.test(ct) || /\.m3u8(\?|$)/i.test(r.finalUrl);
     if (!m3u) {
@@ -231,7 +232,7 @@ function proxy(q, req, res) {
     }
     var body = ''; r.setEncoding('utf8'); r.on('data', function (d) { body += d; });
     r.on('end', function () {
-      var me = 'http://127.0.0.1:' + port + '/p?ua=' + encodeURIComponent(q.ua || '') + '&u=';
+      var me = 'http://127.0.0.1:' + port + '/p?ua=' + encodeURIComponent(q.ua || '') + (ref ? '&ref=' + encodeURIComponent(ref) : '') + '&u=';
       var fix = function (x) { return me + encodeURIComponent(urlm.resolve(r.finalUrl, x.trim())); };
       var txt = body.split(/\r?\n/).map(function (l) {
         if (!l.trim()) return l;
@@ -241,7 +242,7 @@ function proxy(q, req, res) {
       res.writeHead(r.statusCode, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
       res.end(txt);
     });
-  });
+  }, 0, ref);
 }
 
 function startServer(cb) {

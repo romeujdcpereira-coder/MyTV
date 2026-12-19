@@ -59,6 +59,7 @@ sealed interface UpdateState {
 const val GROUP_FAVORITES = "\u0000fav"
 const val GROUP_ALL = "\u0000all"
 const val STARTER_URL = "https://iptv-org.github.io/iptv/countries/fr.m3u"
+const val STARTER_PT_URL = "https://raw.githubusercontent.com/romeujdcpereira-coder/MyTV/main/lists/portugal.m3u"
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val repo = Repository(app)
@@ -196,6 +197,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun addPresetListIfNeeded() {
         val b = com.romeu.mytv.BuildConfig.PRESET_SERVER
         if (b.isEmpty()) return
+        addPortugalListIfNeeded()
         val u = com.romeu.mytv.BuildConfig.PRESET_USER
         val pw = com.romeu.mytv.BuildConfig.PRESET_PASS
         val sig = "$b|$u|$pw".hashCode().toString()
@@ -212,6 +214,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         store.presetAdded = true
         store.presetSig = sig
         store.starterAdded = true
+    }
+
+    /** Personal build: free Portuguese channels from their official sources, added once. */
+    private fun addPortugalListIfNeeded() {
+        if (store.portugalAdded) return
+        if (playlists.none { it.id == "starter-pt" }) {
+            playlists = playlists + Playlist(id = "starter-pt", name = "Chaînes gratuites (Portugal)", type = com.romeu.mytv.data.SourceType.M3U, url = STARTER_PT_URL)
+            store.playlists = playlists
+        }
+        store.portugalAdded = true
     }
 
     /**

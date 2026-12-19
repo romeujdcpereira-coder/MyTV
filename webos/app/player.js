@@ -14,6 +14,7 @@ const Player = {
     let m, hls, ts;
     if (ch.sid != null) { const b = `${Xtream.base(A.pl)}/live/${Xtream.cred(A.pl)}/${ch.sid}`; hls = b + '.m3u8'; ts = b + '.ts'; }
     else if ((m = ch.url.match(/^(https?:\/\/[^/]+)\/(?:live\/)?([^/]+)\/([^/]+)\/(\d+)(?:\.(ts|m3u8))?$/i))) { const b = `${m[1]}/live/${m[2]}/${m[3]}/${m[4]}`; hls = b + '.m3u8'; ts = b + '.ts'; }
+    else if (ch.ref && Svc.ok() && Svc.port) return [ch.url, Svc.base() + '/p?ref=' + encodeURIComponent(ch.ref) + '&u=' + encodeURIComponent(ch.url)];   // la TV ne peut pas envoyer la page d'origine : le relais le fait
     else return [ch.url];
     const js = window.Hls && Hls.isSupported() && pref !== 'native' && !this.nojs().includes(this.key(ch));
     let out = pref === 'ts' ? [ts, hls] : js ? [{ u: hls, js: true }, hls, ts] : [hls, ts];
@@ -39,7 +40,7 @@ const Player = {
   markNoJs() { const k = this.item && this.key(this.item), l = this.nojs().filter(x => x !== k); if (!k) return; l.unshift(k); S.set('nojs', l.slice(0, 300)); },
   playLive(ch) {
     this.want = ch;
-    if (S.get('ua', '') && Svc.ok() && !Svc.port) {   // relais pas encore démarré
+    if ((S.get('ua', '') || ch.ref) && Svc.ok() && !Svc.port) {   // relais pas encore démarré
       this.stop(); V.style.display = 'block'; this.msg(tr('Connexion…'));
       Svc.ensure().catch(() => {}).then(() => { if (this.want === ch) this.start(ch, this.liveUrls(ch), true, 0); });
       return;

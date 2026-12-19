@@ -144,7 +144,7 @@ function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s
 
 function parseM3u(text) {
   const channels = [], movies = [], sm = new Map(), episodes = {}, seen = new Set();
-  let name = null, logo = null, group = NO_GROUP, epg = null, epgUrl = null;
+  let name = null, logo = null, group = NO_GROUP, epg = null, epgUrl = null, ref = null;
   const attr = (l, k) => { const m = l.match(new RegExp(k + '="([^"]*)"', 'i')); return m && m[1].trim() || null; };
   for (const raw of text.split('\n')) {
     const l = raw.trim();
@@ -155,6 +155,7 @@ function parseM3u(text) {
       logo = attr(l, 'tvg-logo'); group = attr(l, 'group-title') || NO_GROUP;
       name = l.slice(l.lastIndexOf('"') + 1).replace(/^[^,]*,/, '').trim() || attr(l, 'tvg-name');
     } else if (/^#EXTGRP:/i.test(l)) group = l.slice(8).trim() || group;
+    else if (/^#EXTVLCOPT:http-referrer=/i.test(l)) ref = l.replace(/^#EXTVLCOPT:http-referrer=/i, '').trim() || null;   // chaîne qui exige la page d'origine
     else if (l[0] !== '#') {
       const n = name || l.split('/').pop().split('?')[0];
       let key = 'u:' + hash(l); if (seen.has(key)) key += '#' + seen.size; seen.add(key);
@@ -163,8 +164,8 @@ function parseM3u(text) {
         const m = n.match(/^(.*?)[\s._-]*S(\d{1,2})[\s._-]*E(\d{1,3})/i), show = m && m[1].trim() || n, sk = 'ms:' + hash(group + '|' + show);
         if (!sm.has(sk)) { sm.set(sk, { key: sk, name: show, poster: logo, group, added: 0 }); episodes[sk] = []; }
         episodes[sk].push({ key, title: n, season: m ? +m[2] : 1, number: m ? +m[3] : episodes[sk].length + 1, url: l });
-      } else channels.push({ key, name: n, logo, group, epg, url: l, number: channels.length + 1 });
-      name = logo = epg = null; group = NO_GROUP;
+      } else channels.push({ key, name: n, logo, group, epg, url: l, number: channels.length + 1, ...(ref ? { ref } : {}) });
+      name = logo = epg = ref = null; group = NO_GROUP;
     }
   }
   const series = [...sm.values()], uniq = a => [...new Set(a.map(i => i.group))];

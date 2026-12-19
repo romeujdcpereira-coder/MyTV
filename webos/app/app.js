@@ -1,6 +1,6 @@
 'use strict';
 const VERSION = window.CODE_VERSION, COPYRIGHT = '© 2026 Romeu · MyTV';
-const LIVE = 'https://raw.githubusercontent.com/romeujdcpereira-coder/MyTV/webos-live/bundle.json', STARTER = 'https://iptv-org.github.io/iptv/countries/fr.m3u';
+const LIVE = 'https://raw.githubusercontent.com/romeujdcpereira-coder/MyTV/webos-live/bundle.json', STARTER = 'https://iptv-org.github.io/iptv/countries/fr.m3u', STARTER_PT = 'https://raw.githubusercontent.com/romeujdcpereira-coder/MyTV/main/lists/portugal.m3u';
 const THEMES = {
   night: ['Bleu nuit', '#0B1220', '#131D2E', '#1B2840', '#22D3B6', '#93A4BD'], black: ['Noir intense', '#000000', '#121212', '#1F1F1F', '#22D3B6', '#9CA3AF'],
   purple: ['Violet', '#120B20', '#1D1430', '#2B1F47', '#C084FC', '#A79BC2'], fire: ['Orange feu', '#140D08', '#231710', '#35241A', '#FB923C', '#B8A496'],
@@ -585,6 +585,9 @@ async function sealedPreset(pk) {
   } catch (e) { return false; }
 }
 if (window.PRESET) applyPreset(PRESET);
+if (window.PRESET && !S.get('starterPt', false)) {   // version perso : chaînes portugaises gratuites, depuis leur source officielle
+  A.pls.push({ id: 'starter-pt', name: 'Chaînes gratuites (Portugal)', type: 'm3u', url: STARTER_PT, server: '', username: '', password: '' }); S.set('playlists', A.pls); S.set('starterPt', true);
+}
 if (!A.pls.length && !S.get('starter', false)) {
   A.pls.push({ id: 'starter-fr', name: 'Chaînes gratuites (France)', type: 'm3u', url: STARTER, server: '', username: '', password: '' }); S.set('playlists', A.pls);
 }

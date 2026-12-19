@@ -20,7 +20,12 @@ class Repository(private val context: Context) {
         .followSslRedirects(true)
         .addInterceptor { chain ->
             val r = chain.request()
-            chain.proceed(if (r.header("User-Agent") != null) r else r.newBuilder().header("User-Agent", userAgent).build())
+            val b = r.newBuilder()
+            if (r.header("User-Agent") == null) b.header("User-Agent", userAgent)
+            // SIC's official live streams only answer when they come from its own site.
+            val host = r.url.host
+            if (r.header("Referer") == null && host.endsWith("live.impresa.pt")) b.header("Referer", if (host.startsWith("sicnot")) "https://sicnoticias.pt/" else "https://sic.pt/")
+            chain.proceed(b.build())
         }
         .build()
 
