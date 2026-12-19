@@ -38,7 +38,7 @@ const Player = {
     if (x && !/^mp4$/i.test(x) && /\/(movie|series)\//.test(url)) c.push({ u: url.replace(/\.\w+(\?|$)/, '.mp4$1') });   // certains serveurs convertissent à la demande
     this.start(item, c, false, at || 0);
   },
-  start(item, cands, live, at, hold) { this.conv = null; this.triedConv = false; this.convErr = ''; this.err = 0; this.why = ''; if (hold) { Object.assign(this, { item, cands, live, at, n: 0, tries: 0, started: false, failed: false }); this.unload(); V.style.display = 'block'; return; } this.item = item; this.cands = cands; this.live = live; this.at = at; this.n = 0; this.tries = 0; this.started = false; this.failed = false; this.go(); },
+  start(item, cands, live, at, hold) { this.log = []; this.conv = null; this.triedConv = false; this.convErr = ''; this.err = 0; this.why = ''; if (hold) { Object.assign(this, { item, cands, live, at, n: 0, tries: 0, started: false, failed: false }); this.unload(); V.style.display = 'block'; return; } this.item = item; this.cands = cands; this.live = live; this.at = at; this.n = 0; this.tries = 0; this.started = false; this.failed = false; this.go(); },
   go() {
     clearTimeout(this.timer); clearInterval(this.watch); Shift.stop(); this.frozen = 0;
     this.unload();                             // beaucoup d'abonnements n'autorisent qu'une connexion : on libère avant
@@ -78,11 +78,26 @@ const Player = {
     this.msg(this.tries ? tr('Nouvel essai…') : tr('Connexion…'));
     this.timer = setTimeout(() => bad('timeout', true), 9000);
   },
+  /** Le direct ne démarre pas : on dit ce que chaque essai a donné et ce que répond le serveur. */
+  liveFail() {
+    const it = this.item, base = tr('Ce flux ne peut pas être lu sur cette télé'), log = [...new Set(this.log || [])].slice(-6).join(' · ');
+    this.msg(base + '\n' + log);
+    const c = this.cands.map(c => c.u || c), u = c.find(u => /\.m3u8(\?|$)/i.test(u)) || c[0];
+    const x = new XMLHttpRequest(); x.open('GET', u); x.timeout = 10000;
+    x.onloadend = () => {
+      if (this.item !== it || !this.failed) return;
+      const body = String(x.responseText || ''), segs = (body.match(/#EXTINF/g) || []).length;
+      const srv = x.status ? tr('serveur %s', x.status) + (x.status === 200 ? (/#EXTM3U/.test(body) ? ' · ' + segs + ' ' + tr('morceaux') : ' · ' + tr('réponse vide ou inattendue')) : '') : tr('serveur injoignable');
+      this.msg(base + '\n' + log + '\n' + srv + (x.status >= 400 || !segs ? '\n' + tr('Le fournisseur ne diffuse pas cette chaîne en ce moment.') : ''));
+    };
+    x.send();
+  },
   fail(s) {
     if (!s || s !== this.src || !this.item) return;
     if (this.conv) { this.convFail(s); return; }
     if (V.error) { this.err = V.error.code; this.why = 'media'; }  // erreur d'une chaîne déjà quittée
     clearTimeout(this.timer); clearInterval(this.watch);
+    if (this.live && this.log) { const c = this.cands[this.n] || '', u = c.u || c; this.log.push((c.js ? 'HLS.JS' : /\.ts(\?|$)/i.test(u) ? 'TS' : 'HLS') + ' : ' + (this.why || '?') + (this.err ? ' ' + this.err : '')); this.err = 0; this.why = ''; }
     if (this.n < this.cands.length - 1) {
       this.n++;
       if (this.live) this.go(); else { this.unload(); this.src = null; const it = this.item; this.timer = setTimeout(() => { if (this.item === it) this.go(); }, 1500); }   // l'abonnement libère sa connexion
@@ -93,7 +108,7 @@ const Player = {
       this.msg(tr('Nouvel essai…')); this.src = null; this.timer = setTimeout(() => this.go(), 2000); return;
     }
     this.src = null; this.unload(); this.failed = true;
-    if (this.live) { this.msg(tr('Ce flux ne peut pas être lu sur cette télé')); return; }
+    if (this.live) { this.liveFail(); return; }
     const u = this.cands[0].u || this.cands[0], it = this.item;
     if (!this.triedConv && Svc.ok()) { this.failed = false; this.playConv(); return; }
     this.msg(tr('Analyse du fichier…'));

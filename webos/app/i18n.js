@@ -1004,6 +1004,21 @@ window.I18N={
 "HLS (reproductor de la TV)",
 "HLS (leitor da TV)"
 ],
+"morceaux": [
+"segments",
+"segmentos",
+"segmentos"
+],
+"réponse vide ou inattendue": [
+"empty or unexpected reply",
+"respuesta vacía o inesperada",
+"resposta vazia ou inesperada"
+],
+"Le fournisseur ne diffuse pas cette chaîne en ce moment.": [
+"The provider is not broadcasting this channel right now.",
+"El proveedor no emite este canal ahora mismo.",
+"O fornecedor não está a transmitir este canal neste momento."
+],
 "Automatique": [
 "Automatic",
 "Automático",
