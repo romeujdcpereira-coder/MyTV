@@ -189,22 +189,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Personal build: adds the built-in Xtream account once (it can be deleted afterwards). */
+    /**
+     * Personal build: adds the built-in Xtream account once (it can be deleted afterwards).
+     * When a later build carries a different server or login, the existing entry is updated in place.
+     */
     private fun addPresetListIfNeeded() {
         val b = com.romeu.mytv.BuildConfig.PRESET_SERVER
-        if (b.isEmpty() || store.presetAdded) return
-        val p = Playlist(
-            id = "preset-xtream",
-            name = "Ma liste",
-            type = com.romeu.mytv.data.SourceType.XTREAM,
-            server = b,
-            username = com.romeu.mytv.BuildConfig.PRESET_USER,
-            password = com.romeu.mytv.BuildConfig.PRESET_PASS,
-        )
-        playlists = listOf(p) + playlists.filterNot { it.id == p.id }
+        if (b.isEmpty()) return
+        val u = com.romeu.mytv.BuildConfig.PRESET_USER
+        val pw = com.romeu.mytv.BuildConfig.PRESET_PASS
+        val sig = "$b|$u|$pw".hashCode().toString()
+        if (store.presetSig == sig) return
+        val existing = playlists.firstOrNull { it.id == "preset-xtream" }
+            ?: playlists.firstOrNull { it.type == com.romeu.mytv.data.SourceType.XTREAM && it.username == u }
+        if (existing == null && store.presetAdded) { store.presetSig = sig; return }   // the user deleted it: don't bring it back
+        val p = (existing ?: Playlist(id = "preset-xtream", name = "Ma liste", type = com.romeu.mytv.data.SourceType.XTREAM, server = b, username = u, password = pw))
+            .copy(server = b, username = u, password = pw)
+        playlists = if (existing != null) playlists.map { if (it.id == existing.id) p else it } else listOf(p) + playlists
+        if (existing != null) repo.deleteCache(existing.id)   // channel list cached with the old server
         store.playlists = playlists
         store.currentPlaylistId = p.id
         store.presetAdded = true
+        store.presetSig = sig
         store.starterAdded = true
     }
 

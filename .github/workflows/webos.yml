@@ -78,6 +78,7 @@ jobs:
           PRESET_SERVER: ${{ secrets.PRESET_SERVER }}
           PRESET_USER: ${{ secrets.PRESET_USER }}
           PRESET_PASS: ${{ secrets.PRESET_PASS }}
+          PERSO_TOKEN: ${{ secrets.PERSO_TOKEN }}
         run: |
           node webos/build.mjs "$VERSION" out/perso
           cp -r "$RUNNER_TEMP/ff" out/perso/service/bin
@@ -99,8 +100,14 @@ jobs:
       - name: Publish live update
         env:
           GH_TOKEN: ${{ github.token }}
+          PRESET_SERVER: ${{ secrets.PRESET_SERVER }}
+          PRESET_USER: ${{ secrets.PRESET_USER }}
+          PRESET_PASS: ${{ secrets.PRESET_PASS }}
+          PERSO_TOKEN: ${{ secrets.PERSO_TOKEN }}
         run: |
-          mkdir live && cp out/public/bundle.json live/ && cd live
+          mkdir live && cp out/public/bundle.json live/
+          if [ "$PERSO_ON" = "true" ]; then node webos/seal-preset.mjs live/bundle.json; fi
+          cd live
           git init -q -b webos-live && git add bundle.json
           git -c user.name=github-actions -c user.email=actions@users.noreply.github.com commit -qm "MyTV LG $VERSION"
           git push -qf "https://x-access-token:$GH_TOKEN@github.com/${{ github.repository }}.git" webos-live

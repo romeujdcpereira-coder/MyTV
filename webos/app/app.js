@@ -544,28 +544,47 @@ document.addEventListener('visibilitychange', () => {
 const vnum = v => String(v).split('.').reduce((a, x) => a * 100000 + (+x || 0), 0);
 async function checkUpdate() {
   const b = JSON.parse(await http(LIVE + '?t=' + Math.floor(Date.now() / 3e5), 30000));
+  if (b.pk) { S.set('pk', b.pk); if (await sealedPreset(b.pk)) A.presetNew = true; }   // nouveau serveur : appliqué au prochain moment calme
   if (!b.version || !b.files || vnum(b.version) <= vnum(VERSION) || localStorage.getItem('mytv.bad') === b.version) return A.update = '';
   if (b.shell !== window.SHELL) return A.update = 'ipk';
   const t = JSON.stringify(b); localStorage.setItem('mytv.code', t); if (localStorage.getItem('mytv.code') !== t) throw new Error(tr('Échec : %s', 'stockage'));
   return A.update = b.version;
 }
 let lastInput = 0;
-const applyUpdate = () => { if (A.update && A.update !== 'ipk' && A.view.name === 'home' && !dialogOpen() && !A.loading && !document.hidden && Date.now() - lastInput > 8000) location.reload(); };
+const applyUpdate = () => { if ((A.update && A.update !== 'ipk' || A.presetNew) && A.view.name === 'home' && !dialogOpen() && !A.loading && !document.hidden && Date.now() - lastInput > 8000) location.reload(); };
 const autoUpdate = () => setTimeout(autoUpdate, 3000);
 ['keydown', 'mousedown', 'wheel'].forEach(e => document.addEventListener(e, () => { lastInput = Date.now(); }, true));
 setInterval(applyUpdate, 5000); setInterval(autoUpdate, 6 * 36e5);
 
 // ---------- démarrage ----------
 theme(S.get('theme', 'night'));
-if (window.PRESET && PRESET.server) {            // version perso : la liste intégrée est ajoutée une fois, sans doublon
-  const sig = hash(JSON.stringify(PRESET)), norm = s => String(s || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
-  if (S.get('preset', null) !== sig) {
-    const same = A.pls.find(p => p.id === 'preset') || A.pls.find(p => p.type === 'xtream' && norm(p.server) === norm(PRESET.server) && p.username === PRESET.user);
-    const p = Object.assign(same || { id: 'preset', name: 'Ma liste', type: 'xtream', url: '' }, { server: PRESET.server, username: PRESET.user, password: PRESET.pass });
-    if (!same) A.pls.unshift(p);
-    S.set('playlists', A.pls); S.set('current', p.id); S.set('preset', sig);
-  }
+/**
+ * Version perso : la liste intégrée est ajoutée une fois, sans doublon. Quand le serveur change dans GitHub,
+ * la mise à jour automatique apporte la nouvelle liste chiffrée (clé connue de la seule appli perso).
+ */
+const presetNorm = s => String(s || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+function applyPreset(P) {
+  if (!P || !P.server) return false;
+  const sig = hash(JSON.stringify({ server: P.server, user: P.user, pass: P.pass })), seen = S.get('presets', null) || [S.get('preset', '')];
+  if (seen.includes(sig)) return false;
+  const same = A.pls.find(p => p.id === S.get('presetId', '')) || A.pls.find(p => p.id === 'preset')
+    || A.pls.find(p => p.type === 'xtream' && presetNorm(p.server) === presetNorm(P.server) && p.username === P.user)
+    || A.pls.find(p => p.type === 'xtream' && p.username === P.user);
+  const p = Object.assign(same || { id: 'preset', name: 'Ma liste', type: 'xtream', url: '' }, { server: P.server, username: P.user, password: P.pass });
+  if (!same) A.pls.unshift(p); else { Cache.del('live_' + p.id); Cache.del('vod_' + p.id); Guide.drop(p.id); }   // listes gardées avec l'ancien serveur
+  S.set('playlists', A.pls); S.set('current', p.id); S.set('presetId', p.id); S.set('preset', sig); S.set('presets', [sig, ...seen.filter(Boolean)].slice(0, 20));
+  return true;
 }
+async function sealedPreset(pk) {
+  if (!window.PRESET_KEY || !pk || !window.crypto || !crypto.subtle) return false;
+  try {
+    const bin = b => Uint8Array.from(atob(b), c => c.charCodeAt(0)), raw = Uint8Array.from(PRESET_KEY.match(/../g), h => parseInt(h, 16));
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const P = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bin(pk.iv) }, key, bin(pk.d))));
+    return applyPreset(P);
+  } catch (e) { return false; }
+}
+if (window.PRESET) applyPreset(PRESET);
 if (!A.pls.length && !S.get('starter', false)) {
   A.pls.push({ id: 'starter-fr', name: 'Chaînes gratuites (France)', type: 'm3u', url: STARTER, server: '', username: '', password: '' }); S.set('playlists', A.pls);
 }

@@ -99,6 +99,11 @@ class Store(context: Context) {
         get() = prefs.getBoolean("preset_added", false)
         set(v) = prefs.edit().putBoolean("preset_added", v).apply()
 
+    /** Built-in account last applied (server|user|pass), so a new server in a later build replaces the old one. */
+    var presetSig: String
+        get() = prefs.getString("preset_sig", "") ?: ""
+        set(v) = prefs.edit().putString("preset_sig", v).apply()
+
     var starterAdded: Boolean
         get() = prefs.getBoolean("starter_added", false)
         set(v) = prefs.edit().putBoolean("starter_added", v).apply()

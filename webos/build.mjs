@@ -10,8 +10,9 @@ fs.cpSync(path.join(import.meta.dirname, 'service'), path.join(out, 'service'), 
 const ver = read('version.js'), shell = +ver.match(/SHELL = (\d+)/)[1];
 write('version.js', ver.replace(/BUILD = '[^']*'/, `BUILD = '${version}'`));
 write('appinfo.json', JSON.stringify({ ...JSON.parse(read('appinfo.json')), version }, null, 2) + '\n');
-const { PRESET_SERVER: server, PRESET_USER: user, PRESET_PASS: pass } = process.env;
-if (server) write('preset.js', `window.PRESET = ${JSON.stringify({ server, user, pass })};\n`);
+const { PRESET_SERVER: server, PRESET_USER: user, PRESET_PASS: pass, PERSO_TOKEN: token } = process.env;
+const { presetKey } = await import('./seal-preset.mjs');
+if (server) write('preset.js', `window.PRESET = ${JSON.stringify({ server, user, pass })};\n` + (token ? `window.PRESET_KEY = '${presetKey(token).toString('hex')}';\n` : ''));
 const files = {}; for (const f of ['i18n.js', 'data.js', 'shift.js', 'guide.js', 'ui.js', 'player.js', 'app.js', 'style.css']) files[f] = read(f);
 fs.writeFileSync(path.join(out, 'bundle.json'), JSON.stringify({ version, shell, files }));   // jamais d'identifiants ici
 console.log(`MyTV webOS ${version} (base ${shell})${server ? ' · version perso' : ''}`);
